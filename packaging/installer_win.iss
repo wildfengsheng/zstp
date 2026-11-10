@@ -7,12 +7,12 @@
 #define AppExe "zstp.exe"
 
 [Setup]
-AppId={{7E3A9C21-5F4B-4E2D-9A1C-ZSTP00000001}
+AppId={{7E3A9C21-5F4B-4E2D-9A1C-000000000001}
 AppName={#AppName}
 AppVersion={#AppVersion}
 DefaultDirName={autopf}\zstp
 DefaultGroupName={#AppName}
-OutputDir=dist
+OutputDir=..\dist
 OutputBaseFilename=zstp-setup
 Compression=lzma2
 SolidCompression=yes
@@ -25,7 +25,7 @@ UninstallDisplayName={#AppName}
 Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: "附加任务："
 
 [Files]
-Source: "dist\zstp\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\dist\zstp\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
 Name: "{group}\{#AppName}"; Filename: "{app}\{#AppExe}"
