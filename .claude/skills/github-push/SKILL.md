@@ -1,6 +1,6 @@
 ---
 name: github-push
-description: 把本地项目初始化 git 仓库并推送到 GitHub（含 gh 认证、.gitignore、私有仓库创建、workflow 权限补齐、打 tag 触发 CI）。当用户要求"推到 GitHub / 上传到 GitHub / 初始化 git 仓库并推送 / 触发 CI 构建"时使用。
+description: 把本地项目初始化 git 仓库并推送到 GitHub（含 gh 认证、.gitignore、私有仓库创建、workflow 权限补齐、打 tag 触发 CI、发布 GitHub Release）。当用户要求"推到 GitHub / 上传到 GitHub / 初始化 git 仓库并推送 / 触发 CI 构建 / 发布 Release"时使用。
 ---
 
 # GitHub 推送
@@ -60,6 +60,31 @@ git tag v0.1.0 && git push origin v0.1.0
 gh run list --repo <owner>/<name> --limit 3      # 查看触发
 gh run watch <run-id> --repo <owner>/<name> --exit-status
 ```
+
+### 7. 发布 GitHub Release
+
+CI 跑完后，把构建产物（artifact）下载并挂到 Release 上：
+
+```bash
+# 1) 下载产物（artifact 名见工作流的 actions/upload-artifact 的 name）
+mkdir -p /tmp/rel && cd /tmp/rel
+gh run download <run-id> --repo <owner>/<name> -n zstp-mac-dmg
+gh run download <run-id> --repo <owner>/<name> -n zstp-win-setup
+
+# 2) 创建 Release 并上传文件（--notes 用 heredoc 写发布说明）
+gh release create <tag> --repo <owner>/<name> \
+  --title "标题（含版本号）" \
+  --notes "$(cat <<'EOF'
+## 发布说明
+- 下载、首次打开的安全提示（未签名）、API Key 填写流程
+EOF
+)" \
+  ./zstp.dmg ./zstp-setup.exe
+```
+
+- `gh release create <tag>` 若 tag 已存在会报错；已有 tag 用 `gh release upload <tag> <files>` 追加资产。
+- 查看：`gh release view <tag> --repo <owner>/<name>`。
+- 发布后把下载链接（`https://github.com/<owner>/<name>/releases/tag/<tag>`）给用户。
 
 ## 常见坑
 
