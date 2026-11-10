@@ -1,0 +1,17 @@
+openpyxl
+numpy
+openai
+scikit-learn
+json_repair
+requests
+pydantic
+langchain-core
+langchain-openai
+langgraph
+langgraph-checkpoint-sqlite
+python-docx
+xhtml2pdf
+markdown
+matplotlib
+networkx
+fonttools

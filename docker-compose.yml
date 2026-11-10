@@ -1,0 +1,18 @@
+# zstp 报告工作台 · docker compose（可选便捷方式，根目录 Dockerfile 单独可用）
+services:
+  zstp:
+    build: .
+    container_name: zstp
+    ports:
+      - "8765:8765"        # 只本机访问可改成 "127.0.0.1:8765:8765"
+    volumes:
+      - zstp-data:/data    # 配置、事件簇库、任务产物全部落卷，升级不丢数据
+    environment:
+      # 可选：预置 Token（也可启动后在「设置」页填写）
+      - QWEN_API_KEY=${QWEN_API_KEY:-}
+      # - QWEN_BASE_URL=https://dashscope.aliyuncs.com/compatible-mode/v1
+      # - REPORT_MODEL=qwen-plus
+    restart: unless-stopped
+
+volumes:
+  zstp-data:

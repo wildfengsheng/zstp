@@ -1,0 +1,16 @@
+# 数据/产物/凭证不进镜像
+.env
+.git
+.venv
+__pycache__
+.pytest_cache
+.DS_Store
+runs/
+batch_work_*/
+tests/
+*.csv
+*.xlsx
+*.pdf
+*.md
+!README_product.md
+smoke/

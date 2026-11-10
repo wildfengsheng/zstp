@@ -1,0 +1,41 @@
+# 桌面客户端构建：推 tag（如 v0.1.0）自动产出 Mac DMG + Windows 安装包
+name: build-desktop
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+jobs:
+  build-mac:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt -r requirements-ui.txt pyinstaller
+      - run: bash packaging/build_mac.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zstp-mac-dmg
+          path: dist/zstp.dmg
+
+  build-win:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt -r requirements-ui.txt pyinstaller
+      - run: pyinstaller packaging/zstp.spec --clean --noconfirm
+      # Inno Setup 编译安装程序
+      - name: Install Inno Setup
+        run: choco install innosetup --no-progress -y
+      - name: Build installer
+        run: iscc packaging/installer_win.iss
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zstp-win-setup
+          path: dist/zstp-setup.exe

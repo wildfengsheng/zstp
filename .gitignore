@@ -1,0 +1,31 @@
+# 密钥与本地配置
+.env
+*.env
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# 构建产物
+dist/
+build/
+*.spec.bak
+
+# 运行时数据（任务产物、批量工作目录、簇库）
+runs/
+batch_work*/
+smoke/
+~/.zstp/
+
+# 系统垃圾
+.DS_Store
+*.log
+
+# 大型数据/数据工件（不进版本库，可按需重新生成）
+*.xlsx
+*.pdf
+*.csv
+生产力3.html

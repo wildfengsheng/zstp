@@ -1,0 +1,1318 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>zstp 报告工作台</title>
+<style>
+  :root {
+    --bg: #0a0e14; --panel: #101823; --panel-2: #151f2d; --line: rgba(148,163,184,.14);
+    --ink: #e6edf6; --muted: #8b9bab; --dim: #5d6b7d;
+    --accent: #22d3ee; --accent-2: #38bdf8; --accent-dim: rgba(34,211,238,.12);
+    --ok: #34d399; --warn: #fbbf24; --bad: #f87171;
+    --mono: "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  ::selection { background: rgba(34,211,238,.25); }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+    font: 14px/1.65 -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+    background-image: radial-gradient(900px 420px at 85% -10%, rgba(56,189,248,.07), transparent 60%),
+      radial-gradient(700px 380px at 0% 0%, rgba(34,211,238,.05), transparent 55%); }
+  header { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: 16px;
+    padding: 0 28px; height: 58px; background: rgba(10,14,20,.82); backdrop-filter: blur(14px);
+    border-bottom: 1px solid var(--line); }
+  .logo { display: flex; align-items: center; gap: 10px; font-size: 16px; font-weight: 650;
+    letter-spacing: .4px; }
+  .logo-mark { width: 26px; height: 26px; border-radius: 7px; flex: 0 0 auto;
+    background: linear-gradient(135deg, #22d3ee, #3b82f6);
+    box-shadow: 0 0 14px rgba(34,211,238,.45); position: relative; }
+  .logo-mark::after { content: ""; position: absolute; inset: 6px; border-radius: 3px;
+    border: 1.5px solid rgba(10,14,20,.85); }
+  .logo .sub { color: var(--dim); font-size: 12px; font-weight: 400; margin-left: 2px; }
+  header .spacer { flex: 1; }
+  nav { display: flex; gap: 6px; }
+  nav button { background: transparent; border: 0; color: var(--muted); padding: 8px 16px;
+    border-radius: 8px; cursor: pointer; font-size: 13.5px; transition: all .15s; }
+  nav button:hover { color: var(--ink); background: rgba(148,163,184,.08); }
+  nav button.active { color: var(--accent); background: var(--accent-dim);
+    box-shadow: inset 0 0 0 1px rgba(34,211,238,.25); }
+  .token-pill { font-family: var(--mono); font-size: 11.5px; padding: 4px 12px; border-radius: 999px;
+    cursor: pointer; color: var(--muted); background: rgba(148,163,184,.08);
+    border: 1px solid var(--line); transition: all .15s; }
+  .token-pill:hover { border-color: rgba(34,211,238,.4); color: var(--ink); }
+  .token-pill.bad { color: var(--warn); border-color: rgba(251,191,36,.35); }
+
+  main { max-width: 1160px; margin: 26px auto 90px; padding: 0 20px; }
+  .card { background: linear-gradient(180deg, var(--panel-2), var(--panel));
+    border: 1px solid var(--line); border-radius: 12px; padding: 22px 24px; margin-bottom: 18px;
+    box-shadow: 0 8px 24px rgba(0,0,0,.25); }
+  .card h2 { font-size: 15px; margin: 0 0 14px; color: var(--ink); font-weight: 600;
+    display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px; }
+  .card h2::before { content: ""; width: 3px; height: 14px; border-radius: 2px;
+    background: linear-gradient(180deg, var(--accent), var(--accent-2)); align-self: center; }
+  .card h2 .sub { color: var(--dim); font-weight: 400; font-size: 12px; }
+  label { display: block; font-size: 12.5px; color: var(--muted); margin: 12px 0 5px; }
+  label.req::after { content: " *"; color: var(--bad); }
+  input[type=text], input[type=password], textarea, select {
+    width: 100%; border: 1px solid var(--line); border-radius: 8px; padding: 9px 11px;
+    font: inherit; color: var(--ink); background: rgba(10,14,20,.55);
+    transition: border-color .15s, box-shadow .15s; }
+  select option { background: var(--panel); }
+  input::placeholder, textarea::placeholder { color: var(--dim); }
+  input:focus, textarea:focus, select:focus { outline: none; border-color: rgba(34,211,238,.55);
+    box-shadow: 0 0 0 3px rgba(34,211,238,.12); }
+  textarea { resize: vertical; min-height: 76px; }
+  .row { display: flex; gap: 12px; align-items: flex-start; }
+  .row > * { flex: 1; }
+  .row > .shrink { flex: 0 0 auto; }
+  .hint { font-size: 12px; color: var(--muted); margin-top: 6px; }
+  .hint code { background: rgba(148,163,184,.12); padding: 0 5px; border-radius: 4px;
+    font-family: var(--mono); font-size: 11px; }
+
+  button.primary { background: linear-gradient(135deg, #0ea5b7, #2563eb); color: #fff; border: 0;
+    border-radius: 8px; padding: 9px 24px; font-size: 14px; cursor: pointer; font-weight: 550;
+    box-shadow: 0 2px 12px rgba(34,211,238,.22); transition: all .15s; }
+  button.primary:hover { box-shadow: 0 4px 18px rgba(34,211,238,.35); filter: brightness(1.12); }
+  button.primary:disabled { opacity: .45; cursor: default; box-shadow: none; filter: none; }
+  button.ghost, a.ghost { background: transparent; border: 1px solid var(--line); border-radius: 8px;
+    padding: 6px 13px; font-size: 12.5px; cursor: pointer; color: var(--muted);
+    transition: all .15s; }
+  button.ghost:hover, a.ghost:hover { border-color: rgba(34,211,238,.45); color: var(--accent);
+    background: var(--accent-dim); text-decoration: none; }
+  button.danger { color: var(--bad); }
+  button.danger:hover { border-color: rgba(248,113,113,.5); color: var(--bad);
+    background: rgba(248,113,113,.08); }
+
+  details.adv { margin-top: 12px; }
+  details.adv summary { cursor: pointer; font-size: 13px; color: var(--dim); }
+  .checks { display: flex; flex-wrap: wrap; gap: 14px 26px; margin-top: 8px; }
+  .checks label { display: inline-flex; align-items: center; gap: 7px; margin: 0;
+    color: var(--ink); font-size: 13px; }
+  .checks input { width: auto; accent-color: var(--accent); }
+
+  .src-row { border: 1px dashed rgba(148,163,184,.25); border-radius: 10px; padding: 12px 14px;
+    margin-top: 10px; }
+  .src-row .head { display: flex; align-items: center; gap: 8px; }
+  .src-row .head b { font-size: 12.5px; color: var(--accent-2); }
+  .src-row .head .spacer { flex: 1; }
+  .news-item { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px;
+    margin-top: 10px; background: rgba(148,163,184,.04); transition: border-color .15s; }
+  .news-item:hover { border-color: rgba(148,163,184,.3); }
+  .news-item .t { font-weight: 600; }
+  .news-item .m { font-size: 12px; color: var(--dim); margin: 3px 0 4px;
+    font-family: var(--mono); word-break: break-all; }
+  .news-item .s { font-size: 13px; color: var(--muted); }
+  .news-item .ops { margin-top: 8px; display: flex; gap: 8px; align-items: center; }
+
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { border-bottom: 1px solid var(--line); padding: 9px 10px; text-align: left;
+    vertical-align: top; }
+  th { color: var(--dim); font-weight: 500; font-size: 12px; white-space: nowrap;
+    letter-spacing: .3px; }
+  tbody tr { transition: background .12s; }
+  tbody tr:hover { background: rgba(148,163,184,.05); }
+  #jobsBody td { white-space: nowrap; }
+  #jobsBody td:nth-child(2) { white-space: normal; }
+
+  .badge { display: inline-block; padding: 2px 11px; border-radius: 999px; font-size: 12px;
+    white-space: nowrap; border: 1px solid transparent; }
+  .badge.queued { background: rgba(148,163,184,.1); color: var(--muted); }
+  .badge.running { background: var(--accent-dim); color: var(--accent);
+    border-color: rgba(34,211,238,.3);
+    animation: pulse 1.6s ease-in-out infinite; }
+  @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: .55; } }
+  .badge.ok { background: rgba(52,211,153,.12); color: var(--ok); border-color: rgba(52,211,153,.3); }
+  .badge.gate_blocked { background: rgba(251,191,36,.12); color: var(--warn);
+    border-color: rgba(251,191,36,.3); }
+  .badge.rejected, .badge.error { background: rgba(248,113,113,.12); color: var(--bad);
+    border-color: rgba(248,113,113,.3); }
+  .badge.cancelled { background: rgba(148,163,184,.1); color: var(--dim); }
+  .ok-text { color: var(--ok); } .bad-text { color: var(--bad); } .warn-text { color: var(--warn); }
+  .muted { color: var(--muted); font-size: 12.5px; }
+
+  .timeline { border-left: 2px solid rgba(148,163,184,.18); margin: 6px 0 0 6px;
+    padding-left: 16px; max-height: 380px; overflow: auto; }
+  .tl-item { position: relative; padding: 4px 0; font-size: 13px; color: var(--muted); }
+  .tl-item::before { content: ""; position: absolute; left: -21px; top: 11px; width: 8px;
+    height: 8px; border-radius: 50%; background: var(--dim); }
+  .tl-item.warn::before { background: var(--warn); box-shadow: 0 0 6px rgba(251,191,36,.5); }
+  .tl-item.err::before { background: var(--bad); box-shadow: 0 0 6px rgba(248,113,113,.5); }
+  .tl-phase { display: inline-block; font-size: 11px; padding: 0 7px; border-radius: 4px;
+    background: rgba(148,163,184,.1); color: var(--accent-2); margin-right: 6px; }
+  .tl-time { color: var(--dim); font-size: 11.5px; margin-right: 6px; font-family: var(--mono);
+    font-variant-numeric: tabular-nums; }
+
+  .md-preview { border: 1px solid var(--line); border-radius: 10px; padding: 18px 22px;
+    max-height: 560px; overflow: auto; background: rgba(10,14,20,.5); }
+  .md-preview h1 { font-size: 20px; }
+  .md-preview h2 { font-size: 16px; border-bottom: 1px solid var(--line);
+    padding-bottom: 5px; margin-top: 22px; }
+  .md-preview h3 { font-size: 14px; color: var(--accent-2); }
+  .md-preview table { font-size: 12px; margin: 8px 0; }
+  .md-preview blockquote { margin: 8px 0; padding: 6px 12px; border-left: 3px solid var(--accent-2);
+    background: rgba(56,189,248,.06); color: var(--muted); font-size: 12.5px; }
+  .md-preview code { background: rgba(148,163,184,.14); padding: 0 4px; border-radius: 3px;
+    font-family: var(--mono); font-size: 12px; }
+  .md-preview a { color: var(--accent-2); }
+  pre.raw { background: rgba(10,14,20,.6); border: 1px solid var(--line); border-radius: 10px;
+    padding: 12px; font-size: 12px; overflow: auto; max-height: 480px; white-space: pre-wrap;
+    font-family: var(--mono); color: var(--muted); }
+
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+  @media (max-width: 860px) { .grid2 { grid-template-columns: 1fr; } .row { display: block; } }
+  .kv { display: grid; grid-template-columns: 96px 1fr; gap: 5px 12px; font-size: 13px; }
+  .kv dt { color: var(--dim); }
+  .kv dd { margin: 0; word-break: break-all; }
+  .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; align-items: center; }
+
+  #toast { position: fixed; right: 24px; bottom: 24px; background: var(--panel-2); color: var(--ink);
+    border: 1px solid rgba(34,211,238,.35); padding: 11px 18px; border-radius: 10px;
+    font-size: 13px; opacity: 0; transition: opacity .25s; pointer-events: none;
+    max-width: 460px; z-index: 50; box-shadow: 0 8px 28px rgba(0,0,0,.5); }
+  #toast.show { opacity: .97; }
+  #toast.err { border-color: rgba(248,113,113,.5); }
+  .hidden { display: none !important; }
+  .empty { color: var(--dim); text-align: center; padding: 28px 0; }
+
+  .modal-mask { position: fixed; inset: 0; background: rgba(5,8,12,.6); backdrop-filter: blur(3px);
+    display: flex; align-items: center; justify-content: center; z-index: 40; }
+  .modal { background: var(--panel-2); border: 1px solid var(--line); border-radius: 14px;
+    width: min(860px, 92vw); max-height: 82vh; display: flex; flex-direction: column;
+    overflow: hidden; padding: 20px 22px; box-shadow: 0 24px 64px rgba(0,0,0,.55); }
+  .modal h3 { margin: 0 0 12px; font-size: 15px; }
+  .modal .mh { display: flex; align-items: center; margin-bottom: 12px; }
+  .modal .mh b { flex: 1; font-size: 14px; }
+  .modal .mb { overflow: auto; white-space: pre-wrap; font-size: 13px; color: var(--muted);
+    line-height: 1.7; }
+
+  ::-webkit-scrollbar { width: 9px; height: 9px; }
+  ::-webkit-scrollbar-thumb { background: rgba(148,163,184,.22); border-radius: 5px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+
+  /* 看板 */
+  .stat-cards { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; }
+  .stat-card { background: rgba(148,163,184,.05); border: 1px solid var(--line);
+    border-radius: 10px; padding: 14px 16px; }
+  .stat-num { font-size: 26px; font-weight: 650; font-family: var(--mono);
+    color: var(--accent); }
+  .stat-label { font-size: 12px; color: var(--dim); margin-top: 2px; }
+  .stat-daily { display: flex; gap: 10px; align-items: flex-end; height: 130px;
+    padding-top: 8px; }
+  .stat-bar-col { flex: 1; display: flex; flex-direction: column; align-items: center;
+    height: 100%; justify-content: flex-end; }
+  .stat-bar-wrap { position: relative; width: 22px; height: 96px; display: flex;
+    align-items: flex-end; justify-content: center; }
+  .stat-bar { position: absolute; bottom: 0; border-radius: 4px 4px 0 0; }
+  .stat-bar.total { width: 22px; background: rgba(56,189,248,.25); }
+  .stat-bar.ok { width: 12px; background: var(--ok); }
+  .stat-bar-label { font-size: 11px; color: var(--dim); margin-top: 5px;
+    font-family: var(--mono); }
+  .stat-hbar { display: flex; align-items: center; gap: 10px; margin: 7px 0; }
+  .stat-hbar-name { width: 110px; font-size: 12.5px; color: var(--muted);
+    text-align: right; flex: 0 0 auto; }
+  .stat-hbar-track { flex: 1; height: 10px; background: rgba(148,163,184,.1);
+    border-radius: 5px; overflow: hidden; }
+  .stat-hbar-fill { height: 100%; background: linear-gradient(90deg, #f59e0b, #fbbf24);
+    border-radius: 5px; }
+  .stat-hbar-num { font-family: var(--mono); font-size: 12px; color: var(--dim);
+    width: 24px; }
+  @media (max-width: 860px) { .stat-cards { grid-template-columns: repeat(2, 1fr); } }
+
+  /* 任务进度条 */
+  .progress { height: 6px; background: rgba(148,163,184,.12); border-radius: 3px;
+    overflow: hidden; margin-top: 10px; }
+  .progress > div { height: 100%; border-radius: 3px; transition: width .8s ease;
+    background: linear-gradient(90deg, var(--accent), var(--accent-2));
+    box-shadow: 0 0 8px rgba(34,211,238,.5); }
+  .progress-label { font-size: 12px; color: var(--dim); margin-top: 6px;
+    font-family: var(--mono); }
+</style>
+</head>
+<body>
+<header>
+  <div class="logo"><span class="logo-mark"></span>zstp 报告工作台<span class="sub">REPORT STUDIO</span></div>
+  <div class="spacer"></div>
+  <span class="token-pill" id="tokenPill" onclick="showTab('settings')">Token 状态加载中…</span>
+  <nav>
+    <button id="nav-create" class="active" onclick="showTab('create')">生成报告</button>
+    <button id="nav-clusters" onclick="showTab('clusters')">事件簇</button>
+    <button id="nav-jobs" onclick="showTab('jobs')">任务中心</button>
+    <button id="nav-stats" onclick="showTab('stats')">看板</button>
+    <button id="nav-settings" onclick="showTab('settings')">设置</button>
+  </nav>
+</header>
+
+<main>
+  <!-- ============ 生成报告 ============ -->
+  <section id="tab-create">
+    <div class="card hidden" id="tokenBanner" style="border-color:rgba(251,191,36,.4)">
+      <h2>首次使用：请先配置 Token</h2>
+      <div class="hint">本工具调用大模型生成报告，需要一个 DashScope（通义千问）API Token。
+        只需 1 分钟：前往「设置」页粘贴 <code>sk-...</code> 开头的 Key，点「保存」→「测试连接」即可。</div>
+      <div class="actions"><button class="primary" onclick="showTab('settings')">去配置</button></div>
+    </div>
+    <div class="card">
+      <h2>事件信息<span class="sub">核心事件是报告的前提，请完整填写（时间、主体、数据、动作）</span></h2>
+      <label class="req" for="event">事件描述</label>
+      <textarea id="event" rows="4" placeholder="示例：国家能源局2026年10月26日发布：今年1—9月，全国风电和太阳能发电新增装机容量约1.7亿千瓦；截至2026年9月底，累计装机容量达到20.1亿千瓦。"></textarea>
+      <label for="news">舆情 / 补充材料（每行一条，可留空）</label>
+      <textarea id="news" rows="3" placeholder="每行一条舆情或背景信息；也可先用下方的联网检索自动获取。"></textarea>
+      <div class="actions"><button class="ghost" type="button" onclick="openClusterModal()">从事件簇导入（已聚类的新闻簇，自动填充事件/舆情/官方信源）</button></div>
+    </div>
+
+    <div class="card">
+      <h2>核心信源<span class="sub">解决检索滞后：官方原文注入后可过「核心事件真实性」闸门</span></h2>
+      <div class="hint">摘录必须与页面原文<strong>逐字一致</strong>（系统会抓取页面逐字核对，不一致将直接失败）。
+        填写「名称 / URL / 原文摘录」三项才生效。</div>
+      <div id="srcList"></div>
+      <div class="actions">
+        <button class="ghost" onclick="addSource()">+ 添加核心信源</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>联网检索新闻<span class="sub">调用大模型联网搜索，挑选用作舆情或核心信源</span></h2>
+      <div class="row">
+        <input type="text" id="newsQuery" placeholder="检索关键词，例如：国家能源局 风光装机 20亿千瓦">
+        <div class="shrink"><button class="primary" id="btnSearch" onclick="searchNews()">检索</button></div>
+      </div>
+      <div id="newsResults"></div>
+    </div>
+
+    <div class="card">
+      <h2>生成选项</h2>
+      <div class="row">
+        <div>
+          <label for="engine">生成引擎</label>
+          <select id="engine">
+            <option value="evidence">证据九章模板（推荐，逐段并行生成）</option>
+            <option value="modules_graph">LangGraph 模块动态组装（自动核查回炉、可断点续跑）</option>
+          </select>
+        </div>
+        <div>
+          <label for="exportFmt">导出格式</label>
+          <select id="exportFmt">
+            <option value="all">Markdown + Word + PDF</option>
+            <option value="docx">Word（docx）</option>
+            <option value="pdf">PDF</option>
+            <option value="md">Markdown</option>
+          </select>
+        </div>
+      </div>
+      <div class="row" style="margin-top:6px">
+        <div>
+          <label for="org">编制单位</label>
+          <input type="text" id="org" placeholder="产业研究院">
+        </div>
+        <div>
+          <label for="reportNo">报告编号</label>
+          <input type="text" id="reportNo" placeholder="可留空">
+        </div>
+        <div>
+          <label for="approvedBy">审批人</label>
+          <input type="text" id="approvedBy" placeholder="留空 = 内部稿·待人工审核">
+        </div>
+      </div>
+      <div class="checks">
+        <label><input type="checkbox" id="search" checked> 生成时联网搜索（enable_search）</label>
+        <label><input type="checkbox" id="cover"> 生成独立封面页</label>
+      </div>
+      <details class="adv">
+        <summary>高级选项（慎用）</summary>
+        <div class="checks">
+          <label><input type="checkbox" id="noFactcheck"> 关闭事实核查</label>
+          <label><input type="checkbox" id="allowUnverified"> 允许未核实事件（仅内部稿）</label>
+          <label><input type="checkbox" id="noReview"> 跳过 LLM 审核</label>
+          <label><input type="checkbox" id="forceExport"> 强制导出（门禁未通过时）</label>
+        </div>
+      </details>
+      <div class="actions" style="margin-top:18px">
+        <button class="primary" id="btnSubmit" onclick="submitJob()">开始生成</button>
+        <span class="muted">生成约需 3–8 分钟（含自检—自修回炉）；可离开本页，任务在后台执行。</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 事件簇 ============ -->
+  <section id="tab-clusters" class="hidden">
+    <div class="card">
+      <h2>事件簇管理<span class="sub">新闻归并结果：可查看成员、调整状态、删除噪声簇、反馈校准</span></h2>
+      <table>
+        <thead><tr><th>簇</th><th style="width:60px">成员</th><th style="width:80px">热度</th>
+          <th style="width:60px">趋势</th><th style="width:70px">状态</th><th style="width:150px">更新</th>
+          <th style="width:260px"></th></tr></thead>
+        <tbody id="clustersBody"></tbody>
+      </table>
+      <div id="clustersEmpty" class="empty hidden">暂无事件簇。可先用命令行摄入新闻：<code>python3 event_cluster.py --input news.jsonl</code></div>
+    </div>
+  </section>
+
+  <!-- ============ 任务中心 ============ -->
+  <section id="tab-jobs" class="hidden">
+    <div class="card">
+      <h2>任务列表<span class="sub" id="jobsRefresh"></span></h2>
+      <table>
+        <thead><tr><th>创建时间</th><th>事件</th><th>状态</th><th>门禁</th><th>用时</th><th></th></tr></thead>
+        <tbody id="jobsBody"></tbody>
+      </table>
+      <div id="jobsEmpty" class="empty hidden">还没有任务，先去「生成报告」提交一个吧。</div>
+    </div>
+    <div id="jobDetail" class="hidden"></div>
+  </section>
+
+  <!-- ============ 质量看板 ============ -->
+  <section id="tab-stats" class="hidden">
+    <div class="card">
+      <h2>质量指标<span class="sub">任务成功率 / 门禁通过率 / 审核结论 / 常见阻断原因（含历史全部任务）</span></h2>
+      <div id="statsBody"><div class="empty">加载中…</div></div>
+    </div>
+  </section>
+
+  <!-- ============ 设置 ============ -->
+  <section id="tab-settings" class="hidden">
+    <div class="card hidden" id="welcomeCard" style="border-color:rgba(34,211,238,.4)">
+      <h2>欢迎使用 zstp 报告工作台</h2>
+      <div class="hint" style="font-size:13px;line-height:1.9">
+        只需一步即可开始：<br>
+        ① 登录 <b>阿里云百炼控制台</b>（DashScope），创建并复制 API Key（<code>sk-...</code> 开头）<br>
+        ② 粘贴到下方「API Token」输入框，点「保存」<br>
+        ③ 点「测试连接」，显示「连接正常」即配置完成，之后无需再设置<br>
+        <span class="muted">Key 只保存在本机（~/.zstp/config.json，权限 600），不会上传。</span>
+      </div>
+    </div>
+    <div class="card">
+      <h2>模型连接<span class="sub">Token 只保存在本机 ~/.zstp/config.json（权限 600）</span></h2>
+      <div class="kv" style="margin-bottom:10px">
+        <dt>当前 Token</dt><dd id="tokenState">—</dd>
+      </div>
+      <label for="apiKey">API Token（留空则不修改）</label>
+      <input type="password" id="apiKey" placeholder="sk-..." autocomplete="off">
+      <div class="row" style="margin-top:10px">
+        <div>
+          <label for="baseUrl">API Base URL</label>
+          <input type="text" id="baseUrl" placeholder="https://dashscope.aliyuncs.com/compatible-mode/v1">
+        </div>
+        <div>
+          <label for="model">模型</label>
+          <input type="text" id="model" placeholder="qwen-plus">
+        </div>
+        <div>
+          <label for="orgCfg">默认编制单位</label>
+          <input type="text" id="orgCfg" placeholder="产业研究院">
+        </div>
+      </div>
+      <div class="actions">
+        <button class="primary" onclick="saveSettings()">保存</button>
+        <button class="ghost" onclick="testSettings()">测试连接</button>
+        <button class="ghost danger" onclick="clearToken()">清除 Token</button>
+      </div>
+      <div id="testResult" class="hint"></div>
+    </div>
+    <div class="card">
+      <h2>运行环境</h2>
+      <div class="kv">
+        <dt>数据目录</dt><dd>runs/（每次生成一个子目录，留存输入、日志、门禁与全部产物）</dd>
+        <dt>服务地址</dt><dd>仅本机 127.0.0.1，不对外网开放</dd>
+        <dt>停止服务</dt><dd>在启动终端按 Ctrl+C；已提交任务会继续执行至完成</dd>
+      </div>
+    </div>
+  </section>
+</main>
+
+<div id="toast"></div>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const state = { tab: "create", jobs: [], currentJob: null, polling: null };
+
+const STATUS_LABEL = {
+  queued: "排队中", running: "生成中", ok: "已完成",
+  gate_blocked: "门禁阻断", rejected: "审核拒绝", error: "失败", cancelled: "已取消",
+};
+
+function toast(msg, isErr = false) {
+  const el = $("toast");
+  el.textContent = msg;
+  el.className = "show" + (isErr ? " err" : "");
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => { el.className = isErr ? "err" : ""; }, isErr ? 6000 : 3200);
+}
+
+async function api(path, opts = {}) {
+  const resp = await fetch(path, {
+    headers: { "Content-Type": "application/json" },
+    ...opts,
+  });
+  if (!resp.ok) {
+    let detail = resp.statusText;
+    try {
+      const data = await resp.json();
+      if (data.detail) detail = typeof data.detail === "string" ? data.detail : JSON.stringify(data.detail);
+    } catch (e) { /* ignore */ }
+    throw new Error(detail);
+  }
+  const ct = resp.headers.get("content-type") || "";
+  return ct.includes("application/json") ? resp.json() : resp.text();
+}
+
+function esc(s) {
+  return String(s ?? "").replace(/[&<>"']/g, (c) =>
+    ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+
+/* ---------------- 标签页 ---------------- */
+function showTab(tab) {
+  state.tab = tab;
+  for (const t of ["create", "clusters", "jobs", "stats", "settings"]) {
+    $("tab-" + t).classList.toggle("hidden", t !== tab);
+    $("nav-" + t).classList.toggle("active", t === tab);
+  }
+  if (tab === "jobs") { loadJobs(); startJobsPolling(); }
+  else stopJobsPolling();
+  if (tab === "clusters") loadClusters();
+  if (tab === "stats") loadStats();
+  if (tab === "settings") loadSettings();
+}
+
+/* ---------------- 质量看板 ---------------- */
+async function loadStats() {
+  const box = $("statsBody");
+  try {
+    const s = await api("/api/stats");
+    const pct = (v) => s[v] == null ? "—" : (s[v] * 100).toFixed(0) + "%";
+    const verdictMap = { pass: "通过", revise: "有保留放行", reject: "拒绝导出" };
+    const verdicts = Object.entries(s.review_verdicts || {}).map(([k, v]) =>
+      `${verdictMap[k] || k} ${v}`).join(" · ") || "—";
+    const maxDaily = Math.max(1, ...(s.daily || []).map((d) => d.total));
+    const dailyBars = (s.daily || []).map((d) => `
+      <div class="stat-bar-col" title="${d.date}：${d.total} 个任务，${d.ok} 成功">
+        <div class="stat-bar-wrap">
+          <div class="stat-bar ok" style="height:${(d.ok / maxDaily) * 100}%"></div>
+          <div class="stat-bar total" style="height:${(d.total / maxDaily) * 100}%"></div>
+        </div>
+        <div class="stat-bar-label">${d.date}</div>
+      </div>`).join("");
+    const blockers = (s.top_blockers || []);
+    const maxB = Math.max(1, ...blockers.map((b) => b[1]));
+    const blockerBars = blockers.length ? blockers.map(([name, n]) => `
+      <div class="stat-hbar">
+        <span class="stat-hbar-name">${esc(name)}</span>
+        <div class="stat-hbar-track"><div class="stat-hbar-fill" style="width:${(n / maxB) * 100}%"></div></div>
+        <span class="stat-hbar-num">${n}</span>
+      </div>`).join("") : '<div class="empty">暂无阻断记录</div>';
+    const fb = Object.entries(s.cluster_feedback || {}).map(([k, v]) =>
+      `${{ useful: "聚类准确", should_split: "应当拆分", should_merge: "应当合并" }[k] || k} ${v}`).join(" · ") || "暂无";
+    box.innerHTML = `
+      <div class="stat-cards">
+        <div class="stat-card"><div class="stat-num">${s.total}</div><div class="stat-label">累计任务</div></div>
+        <div class="stat-card"><div class="stat-num">${pct("success_rate")}</div><div class="stat-label">任务成功率</div></div>
+        <div class="stat-card"><div class="stat-num">${pct("gate_pass_rate")}</div><div class="stat-label">门禁通过率</div></div>
+        <div class="stat-card"><div class="stat-num">${s.avg_duration_s == null ? "—" : Math.round(s.avg_duration_s / 60) + " 分钟"}</div><div class="stat-label">平均耗时</div></div>
+        <div class="stat-card"><div class="stat-num" style="font-size:14px;line-height:2">${esc(verdicts)}</div><div class="stat-label">审核结论分布</div></div>
+      </div>
+      <div class="grid2" style="margin-top:18px">
+        <div>
+          <div class="hint" style="margin:0 0 8px">近 7 天任务量（绿=成功 / 蓝=总数）</div>
+          <div class="stat-daily">${dailyBars}</div>
+        </div>
+        <div>
+          <div class="hint" style="margin:0 0 8px">常见阻断原因</div>
+          ${blockerBars}
+        </div>
+      </div>
+      <div class="hint" style="margin-top:14px">聚类反馈（用于阈值校准）：${esc(fb)}</div>`;
+  } catch (e) {
+    box.innerHTML = `<div class="empty">加载失败：${esc(e.message)}</div>`;
+  }
+}
+
+/* ---------------- 事件簇管理 ---------------- */
+const CLUSTER_STATUS_LABEL = { active: "正常", review: "待复核", archived: "已归档" };
+
+async function loadClusters() {
+  try {
+    const data = await api("/api/clusters?all=1");
+    renderClusters(data.clusters || []);
+  } catch (e) { toast("加载事件簇失败：" + e.message, true); }
+}
+
+function renderClusters(clusters) {
+  const body = $("clustersBody");
+  $("clustersEmpty").classList.toggle("hidden", clusters.length > 0);
+  body.innerHTML = clusters.map((c) => {
+    const cid = c.cluster_id;
+    const statusBtns =
+      (c.status !== "active" ? `<button class="ghost" onclick="clusterStatus(${cid},'active')">恢复</button>` : "") +
+      (c.status !== "review" ? `<button class="ghost" onclick="clusterStatus(${cid},'review')">待复核</button>` : "") +
+      (c.status !== "archived" ? `<button class="ghost" onclick="clusterStatus(${cid},'archived')">归档</button>` : "");
+    return `<tr>
+      <td>${esc(c.title || "（无标题簇）")}</td>
+      <td class="muted">${c.size}</td>
+      <td class="muted" style="font-family:var(--mono)">${(c.heat || 0).toFixed(3)}</td>
+      <td class="muted">${esc(c.trend || "—")}</td>
+      <td><span class="badge ${c.status === "active" ? "ok" : c.status === "review" ? "gate_blocked" : "cancelled"}">${CLUSTER_STATUS_LABEL[c.status] || esc(c.status)}</span></td>
+      <td class="muted" style="font-family:var(--mono);font-size:12px">${esc((c.updated_at || "").replace("T", " "))}</td>
+      <td><div class="actions" style="margin:0;gap:6px">
+        <button class="ghost" onclick="openClusterDetail(${cid})">详情</button>
+        <button class="ghost" onclick="importCluster(${cid},{remove(){}})">导入</button>
+        ${statusBtns}
+        <button class="ghost danger" onclick="clusterDelete(${cid})">删除</button>
+      </div></td>
+    </tr>`;
+  }).join("");
+}
+
+async function clusterStatus(cid, status) {
+  try {
+    await api(`/api/clusters/${cid}/status`, { method: "POST", body: JSON.stringify({ status }) });
+    toast("已更新状态：" + (CLUSTER_STATUS_LABEL[status] || status));
+    loadClusters();
+  } catch (e) { toast("操作失败：" + e.message, true); }
+}
+
+async function clusterDelete(cid) {
+  if (!confirm(`确定删除事件簇 #${cid}？成员与关联边一并删除（决策记录保留）。`)) return;
+  try {
+    await api(`/api/clusters/${cid}`, { method: "DELETE" });
+    toast("已删除簇 #" + cid);
+    loadClusters();
+  } catch (e) { toast("删除失败：" + e.message, true); }
+}
+
+async function openClusterDetail(cid) {
+  try {
+    const obj = await api("/api/clusters/" + cid);
+    const members = (obj.members || []).map((m) => `
+      <div class="news-item">
+        <div class="t">${esc(m.title)}</div>
+        <div class="m">${esc(m.site || "未知来源")} ${esc(m.date || "")} ${m.tier ? "｜" + esc(m.tier) : ""}</div>
+        ${m.summary ? `<div class="s">${esc(m.summary)}</div>` : ""}
+        <div class="ops"><a class="muted" href="${esc(m.url)}" target="_blank" rel="noopener">打开原文</a></div>
+      </div>`).join("");
+    const decisions = (obj.decisions || []).slice(-8).map((d) =>
+      `<div class="tl-item"><span class="tl-time">${esc((d.ts || "").slice(5, 16))}</span>
+       <span class="tl-phase">${esc(d.action)}</span>${esc((d.reason || "").slice(0, 90))}</div>`).join("");
+    const mask = document.createElement("div");
+    mask.className = "modal-mask";
+    mask.innerHTML = `<div class="modal">
+      <div class="mh"><b>簇 #${cid}　${esc(obj.title || "")}</b>
+        <button class="ghost" type="button" data-role="close">关闭</button></div>
+      <div class="mb" style="white-space:normal">
+        <div class="kv" style="margin-bottom:10px">
+          <dt>状态 / 热度</dt><dd>${CLUSTER_STATUS_LABEL[obj.status] || esc(obj.status)} ｜ ${(obj.heat || 0).toFixed(3)} ｜ ${esc(obj.trend || "—")}</dd>
+          <dt>实体</dt><dd>${esc((obj.entities || []).join("、") || "—")}</dd>
+          <dt>行业</dt><dd>${esc((obj.industries || []).join("、") || "—")}</dd>
+          <dt>关联簇</dt><dd>${(obj.related_ids || []).length ? "#" + obj.related_ids.join(" #") : "—"}</dd>
+        </div>
+        <div class="actions" style="margin:0 0 12px">
+          <button class="ghost" data-fb="useful">聚类准确</button>
+          <button class="ghost" data-fb="should_split">应当拆分</button>
+          <button class="ghost" data-fb="should_merge">应当合并</button>
+          <span class="muted">反馈用于后续校准聚类阈值</span>
+        </div>
+        ${members || '<div class="empty">无成员</div>'}
+        ${decisions ? `<div class="hint" style="margin-top:14px">近期决策记录</div><div class="timeline">${decisions}</div>` : ""}
+      </div></div>`;
+    mask.querySelector('[data-role=close]').onclick = () => mask.remove();
+    mask.addEventListener("click", (e) => { if (e.target === mask) mask.remove(); });
+    mask.querySelectorAll("[data-fb]").forEach((b) => {
+      b.onclick = () => clusterFeedback(cid, b.dataset.fb, mask);
+    });
+    document.body.appendChild(mask);
+  } catch (e) { toast("加载失败：" + e.message, true); }
+}
+
+async function clusterFeedback(cid, kind, mask) {
+  const note = prompt("补充说明（可留空）") || "";
+  try {
+    await api(`/api/clusters/${cid}/feedback`, { method: "POST", body: JSON.stringify({ kind, note }) });
+    toast("已记录反馈，感谢校准");
+    if (mask) mask.remove();
+  } catch (e) { toast("反馈失败：" + e.message, true); }
+}
+
+/* ---------------- 核心信源 ---------------- */
+function addSource(src = {}) {
+  const wrap = document.createElement("div");
+  wrap.className = "src-row";
+  wrap.innerHTML = `
+    <div class="head">
+      <b>核心信源</b><span class="muted">官方原文优先（政府网、部委、交易所、新华社等）</span>
+      <span class="spacer"></span>
+      <button class="ghost danger" type="button" data-role="del">移除</button>
+    </div>
+    <div class="row">
+      <div><label>名称</label><input type="text" data-role="name" placeholder="例如：国家能源局"></div>
+      <div><label>URL</label><input type="text" data-role="url" placeholder="https://..."></div>
+    </div>
+    <label>原文摘录（逐字摘抄页面中的完整句子）</label>
+    <textarea rows="2" data-role="quote" placeholder="从官方页面复制的完整句子，标点符号也需一致"></textarea>
+    <div class="actions"><button class="ghost" type="button" data-role="fetch">抓取原文摘录</button></div>`;
+  wrap.querySelector('[data-role=name]').value = src.name || "";
+  wrap.querySelector('[data-role=url]').value = src.url || "";
+  wrap.querySelector('[data-role=quote]').value = src.quote || "";
+  wrap.querySelector('[data-role=del]').onclick = () => wrap.remove();
+  wrap.querySelector('[data-role=fetch]').onclick = () => fetchExcerpt(wrap);
+  $("srcList").appendChild(wrap);
+}
+
+async function fetchExcerpt(wrap) {
+  const url = wrap.querySelector('[data-role=url]').value.trim();
+  if (!url) { toast("请先填写 URL", true); return; }
+  toast("正在抓取页面…");
+  try {
+    const data = await api("/api/fetch-quote", { method: "POST", body: JSON.stringify({ url }) });
+    showExcerptModal(url, data.text);
+  } catch (e) { toast("抓取失败：" + e.message, true); }
+}
+
+function showExcerptModal(url, text) {
+  const mask = document.createElement("div");
+  mask.className = "modal-mask";
+  mask.innerHTML = `<div class="modal">
+    <div class="mh"><b>原文摘录（${esc(url)}）</b>
+      <button class="ghost" type="button">关闭</button></div>
+    <div class="mb">${esc(text)}</div></div>`;
+  mask.querySelector("button").onclick = () => mask.remove();
+  mask.addEventListener("click", (e) => { if (e.target === mask) mask.remove(); });
+  document.body.appendChild(mask);
+}
+
+function collectSources() {
+  const out = [];
+  for (const row of $("srcList").children) {
+    const get = (r) => row.querySelector(`[data-role=${r}]`).value.trim();
+    const item = { name: get("name"), url: get("url"), quote: get("quote") };
+    if (item.name || item.url || item.quote) out.push(item);
+  }
+  return out;
+}
+
+/* ---------------- 新闻检索 ---------------- */
+async function searchNews() {
+  const query = $("newsQuery").value.trim() || $("event").value.trim();
+  if (query.length < 2) { toast("请填写检索关键词或事件描述", true); return; }
+  $("newsQuery").value = query;
+  const btn = $("btnSearch");
+  btn.disabled = true; btn.textContent = "检索中…";
+  try {
+    const data = await api("/api/news/search", { method: "POST", body: JSON.stringify({ query }) });
+    renderNews(data.items);
+  } catch (e) {
+    toast("检索失败：" + e.message, true);
+  } finally {
+    btn.disabled = false; btn.textContent = "检索";
+  }
+}
+
+function renderNews(items) {
+  const box = $("newsResults");
+  if (!items.length) {
+    box.innerHTML = '<div class="hint">没有检索到可用的公开报道，可手动粘贴舆情。</div>';
+    return;
+  }
+  box.innerHTML = "";
+  items.forEach((it, idx) => {
+    const el = document.createElement("div");
+    el.className = "news-item";
+    el.innerHTML = `
+      <div class="t">${esc(it.title)}</div>
+      <div class="m">${esc(it.source || "未知来源")} ${esc(it.date || "")} ${esc(it.url)}</div>
+      ${it.summary ? `<div class="s">${esc(it.summary)}</div>` : ""}
+      <div class="ops">
+        <button class="ghost" data-op="news">加入舆情</button>
+        <button class="ghost" data-op="src">用作核心信源</button>
+        <a class="muted" href="${esc(it.url)}" target="_blank" rel="noopener">打开原文</a>
+      </div>`;
+    el.querySelector('[data-op=news]').onclick = () => {
+      const line = `${it.date ? it.date + " " : ""}${it.source}：${it.summary || it.title}（来源：${it.url}）`;
+      const ta = $("news");
+      ta.value = (ta.value ? ta.value.replace(/\s+$/, "") + "\n" : "") + line;
+      toast("已加入舆情");
+    };
+    el.querySelector('[data-op=src]').onclick = () => {
+      addSource({ name: it.source || "", url: it.url, quote: "" });
+      toast("已加入核心信源：请点击「抓取原文摘录」挑选逐字句子填入");
+    };
+    box.appendChild(el);
+  });
+}
+
+/* ---------------- 事件簇导入 ---------------- */
+async function openClusterModal() {
+  const mask = document.createElement("div");
+  mask.className = "modal-mask";
+  mask.innerHTML = `<div class="modal"><h3>从事件簇导入</h3>
+    <div id="clusterList" class="hint">加载中…</div>
+    <div class="actions"><button class="ghost" type="button" onclick="this.closest('.modal-mask').remove()">关闭</button></div></div>`;
+  document.body.appendChild(mask);
+  try {
+    const data = await api("/api/clusters");
+    const box = mask.querySelector("#clusterList");
+    box.className = "";
+    if (!data.clusters.length) {
+      box.innerHTML = '<div class="hint">暂无事件簇。可先用命令行摄入新闻：<code>python3 event_cluster.py --input news.jsonl</code></div>';
+      return;
+    }
+    box.innerHTML = "";
+    data.clusters.forEach((c) => {
+      const el = document.createElement("div");
+      el.className = "news-item";
+      el.innerHTML = `
+        <div class="t">${esc(c.title || "（无标题簇）")}</div>
+        <div class="m">成员 ${c.size} 条 ｜ 热度 ${(c.heat || 0).toFixed(3)} ｜ ${esc(c.trend || "")} ｜ 更新 ${esc(c.updated_at || "")}</div>
+        <div class="ops"><button class="ghost" data-op="import">导入到表单</button></div>`;
+      el.querySelector('[data-op=import]').onclick = () => importCluster(c.cluster_id, mask);
+      box.appendChild(el);
+    });
+  } catch (e) {
+    mask.querySelector("#clusterList").innerHTML = `<div class="hint">加载失败：${esc(e.message)}</div>`;
+  }
+}
+
+async function importCluster(cid, mask) {
+  try {
+    const obj = await api("/api/clusters/" + cid);
+    $("event").value = `${obj.title || ""}。${obj.summary || ""}`.trim();
+    const lines = (obj.members || []).slice(0, 8).map((m) =>
+      `${m.date ? m.date + " " : ""}${m.site || ""}：${m.summary || m.title}（来源：${m.url}）`);
+    $("news").value = lines.join("\n");
+    (obj.official_members || []).forEach((m) =>
+      addSource({ name: m.site || "", url: m.url, quote: "" }));
+    mask.remove();
+    showTab("create");
+    const nOff = (obj.official_members || []).length;
+    const srcAll = collectSources();
+    const nIncomplete = srcAll.filter((s) => !(s.name && s.url && s.quote)).length;
+    askGenerateNow(cid, obj.size, nOff, nIncomplete, srcAll.length);
+  } catch (e) { toast("导入失败：" + e.message, true); }
+}
+
+/* 导入后询问是否立即生成报告（生成仍需用户显式确认） */
+function askGenerateNow(cid, size, officialCount, incompleteCount, sourceTotal) {
+  const mask = document.createElement("div");
+  mask.className = "modal-mask";
+  let warn = "";
+  if (incompleteCount) {
+    warn = `<div class="hint" style="color:var(--bad)">有 ${incompleteCount} 条核心信源缺少逐字摘录——缺摘录无法通过「核心事件真实性」闸门，可先点「抓取原文摘录」补齐，或移除不完整项。</div>`;
+  } else if (!sourceTotal) {
+    warn = `<div class="hint" style="color:var(--warn)">当前没有已填写的核心信源——近期事件大概率无法通过「核心事件真实性」闸门，建议先补充 1 条官方来源或 2 条独立权威来源的逐字摘录。</div>`;
+  }
+  mask.innerHTML = `<div class="modal">
+    <h3>已导入簇 #${cid}（${size} 条成员${officialCount ? `，官方信源 ${officialCount} 条` : ""}）</h3>
+    ${warn}
+    <div class="hint">表单已填充：事件描述、舆情、核心信源。是否立即生成报告？</div>
+    <div class="actions" style="display:flex;gap:10px;justify-content:flex-end">
+      <button class="ghost" type="button" id="btnLater">稍后手动生成（先检查/补充材料）</button>
+      <button class="primary" type="button" id="btnNow"${incompleteCount ? " title=存在缺摘录信源" : ""}>立即生成报告</button>
+    </div>
+  </div>`;
+  document.body.appendChild(mask);
+  mask.querySelector("#btnLater").onclick = () => {
+    mask.remove();
+    toast("已填充表单，可继续检查或补充材料后点「开始生成」");
+  };
+  mask.querySelector("#btnNow").onclick = () => {
+    mask.remove();
+    submitJob();
+  };
+}
+
+/* ---------------- 提交任务 ---------------- */
+async function submitJob() {
+  const event = $("event").value.trim();
+  if (!event) { toast("请填写事件描述", true); return; }
+  const engineVal = $("engine").value;
+  const sources = collectSources();
+  for (const s of sources) {
+    if (!(s.name && s.url && s.quote)) {
+      toast("核心信源需同时填写名称、URL 和原文摘录（或移除不完整项）", true);
+      return;
+    }
+  }
+  const options = {
+    template: engineVal === "modules_graph" ? "modules" : "evidence",
+    engine: engineVal === "modules_graph" ? "graph" : "seq",
+    export: $("exportFmt").value,
+    search: $("search").checked,
+    org: $("org").value.trim(),
+    report_no: $("reportNo").value.trim(),
+    approved_by: $("approvedBy").value.trim(),
+    cover: $("cover").checked,
+    no_factcheck: $("noFactcheck").checked,
+    allow_unverified: $("allowUnverified").checked,
+    no_review: $("noReview").checked,
+    force_export: $("forceExport").checked,
+  };
+  const news = $("news").value.split("\n").map((s) => s.trim()).filter(Boolean);
+  const btn = $("btnSubmit");
+  btn.disabled = true; btn.textContent = "提交中…";
+  try {
+    const job = await api("/api/jobs", {
+      method: "POST",
+      body: JSON.stringify({ event, news, core_sources: sources, options }),
+    });
+    toast("已提交，任务开始执行");
+    showTab("jobs");
+    openJob(job.id);
+  } catch (e) {
+    toast("提交失败：" + e.message, true);
+  } finally {
+    btn.disabled = false; btn.textContent = "开始生成";
+  }
+}
+
+/* ---------------- 任务列表 ---------------- */
+async function loadJobs() {
+  try {
+    state.jobs = await api("/api/jobs?limit=100");
+    renderJobs();
+  } catch (e) { toast("加载任务失败：" + e.message, true); }
+}
+
+function renderJobs() {
+  const body = $("jobsBody");
+  $("jobsEmpty").classList.toggle("hidden", state.jobs.length > 0);
+  $("jobsRefresh").textContent = "每 5 秒自动刷新 · 共 " + state.jobs.length + " 个";
+  body.innerHTML = state.jobs.map((j) => {
+    const gate = j.gate_passed === true ? '<span class="ok-text">通过</span>'
+      : j.gate_passed === false ? '<span class="bad-text">未通过</span>' : '<span class="muted">—</span>';
+    const dur = j.duration_s ? `${j.duration_s}s` : "—";
+    return `<tr>
+      <td class="muted" style="font-family:var(--mono);font-size:12px">${esc((j.created_at || "").replace("T", " "))}</td>
+      <td>${esc((j.event || "").slice(0, 60))}</td>
+      <td><span class="badge ${j.status}">${STATUS_LABEL[j.status] || j.status}</span></td>
+      <td>${gate}</td><td class="muted">${dur}</td>
+      <td><button class="ghost" onclick="openJob('${esc(j.id)}')">查看</button></td>
+    </tr>`;
+  }).join("");
+}
+
+function startJobsPolling() {
+  stopJobsPolling();
+  state.polling = setInterval(async () => {
+    await loadJobs();
+    if (state.currentJob) await refreshDetail();
+  }, 5000);
+}
+function stopJobsPolling() { if (state.polling) { clearInterval(state.polling); state.polling = null; } }
+
+/* 运行中任务：按时间线阶段推导进度（阶段顺序即管线顺序） */
+const PIPELINE_STAGES = ["启动", "核心事件核验", "事件画像", "其他", "内容清洗",
+  "事实核查", "自修回炉", "门禁审核", "导出"];
+
+function renderProgress(j) {
+  if (!["queued", "running"].includes(j.status)) return "";
+  if (j.status === "queued") {
+    return `<div class="progress"><div style="width:4%"></div></div>
+      <div class="progress-label">排队中，等待执行…</div>`;
+  }
+  const seen = new Set((j.timeline || []).map((e) => e.phase));
+  let idx = 0;
+  PIPELINE_STAGES.forEach((p, i) => { if (seen.has(p)) idx = Math.max(idx, i); });
+  // 回炉循环会反复出现事实核查/自修回炉，按到达过的最远阶段估算
+  const pct = Math.min(96, 8 + (idx / (PIPELINE_STAGES.length - 1)) * 88);
+  const stage = PIPELINE_STAGES[idx];
+  return `<div class="progress"><div style="width:${pct}%"></div></div>
+    <div class="progress-label">当前阶段：${esc(stage)}（生成约需 3–8 分钟，可离开本页）</div>`;
+}
+
+/* ---------------- 失败修复引导 ---------------- */
+const FIX_RULES = [
+  { re: /核心事件|无法确认|事件真实性/, title: "核心事件未被独立信源确认",
+    advice: "近期事件常因检索索引滞后过不了这道闸门。补充 1 条官方来源（政府网/部委/交易所）或 2 条独立权威来源的逐字摘录后重跑即可放行。",
+    action: "rerun" },
+  { re: /时效|未来日期|基准日/, title: "时效性问题",
+    advice: "涉及估值/价格的数据基准日超过 365 天，或正文出现无法成立的日期。请换用近期数据后重跑；确需内部留档可在「高级选项」勾选强制导出（将标注「禁止对外」）。",
+    action: "rerun" },
+  { re: /白名单|官方占比|权威来源占比/, title: "信源结构不达标",
+    advice: "高可信声明中官方来源占比不足或白名单外来源过多。用「补信源重跑」追加官方/权威媒体信源。",
+    action: "rerun" },
+  { re: /引用闭环|未绑定|假溯源|数字-声明/, title: "正文存在未溯源数字",
+    advice: "生成的数字没有绑定引用来源。补充对应来源后重跑，或保持「生成时联网搜索」开启让系统自行检索。",
+    action: "rerun" },
+  { re: /表文|矩阵/, title: "表格与声明对不上",
+    advice: "表格数字未出现在声明表中。通常在补信源重跑后自愈；反复出现请把相关材料加进舆情。",
+    action: "rerun" },
+  { re: /审批人|人工审核/, title: "缺少审批人",
+    advice: "标「可发布」必须填写审批人。回到「生成报告」页填写审批人重新提交，或接受「内部稿」状态。",
+    action: "create" },
+];
+
+function renderFixGuide(j) {
+  if (!["gate_blocked", "rejected", "error"].includes(j.status)) return "";
+  const items = [];
+  if (j.status === "error") {
+    items.push({ title: "运行错误", advice: "进程异常退出：" + (j.error || "未知原因") +
+      "。先看「原始日志」定位；若是网络/检索网关波动，直接重试通常可恢复。", action: "log" });
+  } else if (j.status === "rejected") {
+    items.push({ title: "审核员拒绝导出", advice: "报告存在审核认定的硬伤（见下方审核结论）。建议按问题清单补充材料后重跑。", action: "rerun" });
+  }
+  for (const b of (j.gate && j.gate.blockers) || []) {
+    const rule = FIX_RULES.find((r) => r.re.test(b));
+    if (rule && !items.some((x) => x.title === rule.title)) items.push(rule);
+  }
+  if (!items.length && j.status === "gate_blocked") {
+    items.push({ title: "门禁未通过", advice: "明细见下方门禁表；多数情况补充核心信源后重跑即可。", action: "rerun" });
+  }
+  const btnFor = (a) => a === "rerun"
+    ? '<button class="primary" onclick="toggleRerun()">补信源重跑</button>'
+    : a === "log" ? '<button class="ghost" onclick="toggleLog()">查看原始日志</button>'
+    : '<button class="ghost" onclick="showTab(\'create\')">回到生成页</button>';
+  return `<div class="card" style="border-color:rgba(251,191,36,.35)">
+    <h2>修复建议<span class="sub">按阻断原因给出下一步操作</span></h2>
+    ${items.map((x) => `<div style="margin-bottom:10px">
+      <b class="warn-text">${esc(x.title)}</b>
+      <div class="hint">${esc(x.advice)}</div>
+      <div class="actions">${btnFor(x.action)}</div></div>`).join("")}
+  </div>`;
+}
+
+/* ---------------- 任务详情 ---------------- */
+async function openJob(id) {
+  try {
+    state.currentJob = await api("/api/jobs/" + encodeURIComponent(id));
+    renderDetail();
+    if (state.currentJob.status === "queued" || state.currentJob.status === "running") {
+      startDetailPolling();
+    }
+  } catch (e) { toast("加载任务失败：" + e.message, true); }
+}
+
+async function refreshDetail() {
+  if (!state.currentJob) return;
+  try {
+    state.currentJob = await api("/api/jobs/" + encodeURIComponent(state.currentJob.id));
+    renderDetail();
+    if (!["queued", "running"].includes(state.currentJob.status)) clearInterval(state._detailTimer);
+  } catch (e) { /* 静默 */ }
+}
+
+function startDetailPolling() {
+  clearInterval(state._detailTimer);
+  state._detailTimer = setInterval(refreshDetail, 2500);
+}
+
+function renderGate(gate) {
+  if (!gate) return '<div class="empty">暂无门禁记录（任务尚未完成）</div>';
+  const rows = (gate.checks || []).map((c) => {
+    const ok = c.passed ? '<span class="ok-text">通过</span>' : '<span class="bad-text">未通过</span>';
+    const issues = [...(c.blockers || []), ...(c.warnings || [])];
+    return `<tr>
+      <td>${esc(c.name)}</td><td>${ok}</td>
+      <td class="muted">${esc(c.detail || "")}</td>
+      <td class="muted">${issues.map((x) => esc(x)).join("<br>")}</td></tr>`;
+  }).join("");
+  return `<table><thead><tr><th style="width:130px">门禁项</th><th style="width:70px">结论</th>
+    <th>说明</th><th>问题 / 提示</th></tr></thead><tbody>${rows}</tbody></table>`;
+}
+
+function renderReview(review) {
+  if (!review || !review.verdict) return "";
+  const verdictMap = { pass: "通过", revise: "需修改（有保留放行）", reject: "拒绝导出" };
+  const cls = review.verdict === "pass" ? "ok-text" : review.verdict === "reject" ? "bad-text" : "warn-text";
+  const issues = (review.issues || []).map((x) => `<li>${esc(x)}</li>`).join("");
+  return `<h2 style="margin-top:20px">审核结论</h2>
+    <div>结论：<b class="${cls}">${esc(verdictMap[review.verdict] || review.verdict)}</b>
+      <span class="muted">　${esc(review.summary || "")}</span></div>
+    ${issues ? `<ul class="muted">${issues}</ul>` : ""}`;
+}
+
+function renderTimeline(events) {
+  if (!events || !events.length) return '<div class="empty">暂无日志</div>';
+  const cls = (lv) => (lv === "ERROR" ? "err" : lv === "WARNING" ? "warn" : "");
+  return `<div class="timeline">${events.map((e) => `
+    <div class="tl-item ${cls(e.level)}">
+      <span class="tl-time">${esc(e.time || "")}</span>
+      <span class="tl-phase">${esc(e.phase)}</span>${esc(e.message)}
+    </div>`).join("")}</div>`;
+}
+
+const ARTIFACT_ORDER = ["report.pdf", "report.docx", "report.md", "report.gates.json",
+  "report.internal.md", "report.meta.json", "report.BLOCKED.md",
+  "report.REJECTED.md", "report.review.json"];
+
+function artifactButtons(job) {
+  const wanted = (job.artifacts || []).filter((a) => ARTIFACT_ORDER.includes(a.rel))
+    .sort((a, b) => ARTIFACT_ORDER.indexOf(a.rel) - ARTIFACT_ORDER.indexOf(b.rel));
+  if (!wanted.length) return '<span class="muted">暂无产物</span>';
+  return wanted.map((a) => {
+    const label = {
+      "report.md": "Markdown", "report.docx": "Word", "report.pdf": "PDF",
+      "report.gates.json": "门禁记录", "report.meta.json": "元数据",
+      "report.internal.md": "审核附件", "report.BLOCKED.md": "阻断稿",
+      "report.REJECTED.md": "拒绝稿", "report.review.json": "审核 JSON",
+    }[a.rel] || a.rel;
+    return `<a class="ghost" style="text-decoration:none;display:inline-block"
+      href="/api/jobs/${encodeURIComponent(job.id)}/artifacts/${encodeURIComponent(a.rel)}">${esc(label)}</a>`;
+  }).join(" ");
+}
+
+function renderDetail() {
+  const j = state.currentJob;
+  if (!j) return;
+  const box = $("jobDetail");
+  box.classList.remove("hidden");
+  const active = ["queued", "running"].includes(j.status);
+  const ops = `
+    ${active ? `<button class="ghost danger" onclick="cancelJob()">取消任务</button>` : ""}
+    <button class="ghost" onclick="toggleRerun()">补信源重跑</button>
+    <button class="ghost" onclick="toggleMd()">预览报告文本</button>
+    <button class="ghost" onclick="toggleLog()">原始日志</button>`;
+  box.innerHTML = `
+    <div class="card">
+      <h2>${esc(j.event.slice(0, 80))}
+        <span class="sub" style="font-family:var(--mono)">${esc(j.id)}</span></h2>
+      <div class="kv">
+        <dt>状态</dt><dd><span class="badge ${j.status}">${STATUS_LABEL[j.status] || j.status}</span>
+          ${j.publication_status ? '<span class="muted">　' + esc(j.publication_status) + "</span>" : ""}</dd>
+        <dt>门禁</dt><dd>${j.gate ? (j.gate.passed ? '<span class="ok-text">门禁全部通过</span>'
+          : '<span class="bad-text">未通过：' + esc((j.gate.blockers || []).join("；").slice(0, 200)) + "</span>")
+          : "—"}</dd>
+        <dt>用量用时</dt><dd>${j.duration_s ? j.duration_s + " 秒" : "—"}
+          核心信源 ${(j.core_sources || []).length} 条 · 舆情 ${(j.news || []).length} 条</dd>
+        ${j.error ? `<dt>错误</dt><dd class="bad-text">${esc(j.error)}</dd>` : ""}
+        <dt>产物下载</dt><dd>${artifactButtons(j)}</dd>
+      </div>
+      ${renderProgress(j)}
+      <div class="actions">${ops}</div>
+    </div>
+    ${renderFixGuide(j)}
+    <div class="card hidden" id="rerunPanel">
+      <h2>补充材料后重跑<span class="sub">沿用原事件与选项，新建一次任务</span></h2>
+      <label>补充舆情（每行一条）</label>
+      <textarea id="extraNews" rows="3" placeholder="例如：补充最新官方通报或数据"></textarea>
+      <div id="extraSrc"></div>
+      <div class="actions">
+        <button class="ghost" onclick="addRerunSource()">+ 添加核心信源</button>
+        <button class="primary" onclick="rerunJob()">提交重跑</button>
+      </div>
+    </div>
+    <div class="card">
+      <h2>自检—自修过程<span class="sub">草稿生成 → 事实核查 → 自动回炉 → 门禁审核 → 导出</span></h2>
+      ${renderTimeline(j.timeline)}
+    </div>
+    <div class="card">
+      <h2>发布门禁明细</h2>
+      ${renderGate(j.gate)}
+      ${renderReview(j.review)}
+    </div>
+    <div class="card hidden" id="mdPanel">
+      <h2>报告文本预览</h2>
+      <div class="actions" style="margin:0 0 10px">
+        <button class="ghost" onclick="renderMd(true)">渲染视图</button>
+        <button class="ghost" onclick="renderMd(false)">原文</button>
+      </div>
+      <div id="mdBody" class="md-preview">点击上方按钮加载…</div>
+    </div>
+    <div class="card hidden" id="logPanel">
+      <h2>原始日志</h2>
+      <pre class="raw" id="logBody">加载中…</pre>
+    </div>`;
+  // 若已展开，重新加载内容
+  if (box.querySelector("#mdPanel").classList.contains("hidden") === false) renderMd(true);
+  if (box.querySelector("#logPanel").classList.contains("hidden") === false) loadLog();
+}
+
+function toggleRerun() { const el = $("rerunPanel"); el.classList.toggle("hidden"); }
+function toggleMd() {
+  const el = $("mdPanel"); el.classList.toggle("hidden");
+  if (!el.classList.contains("hidden")) renderMd(true);
+}
+function toggleLog() {
+  const el = $("logPanel"); el.classList.toggle("hidden");
+  if (!el.classList.contains("hidden")) loadLog();
+}
+
+function addRerunSource() {
+  const wrap = document.createElement("div");
+  wrap.className = "src-row";
+  wrap.innerHTML = `
+    <div class="row">
+      <div><label>名称</label><input type="text" data-r="name"></div>
+      <div><label>URL</label><input type="text" data-r="url"></div>
+      <div class="shrink" style="padding-top:22px"><button class="ghost danger" type="button">移除</button></div>
+    </div>
+    <label>原文摘录</label><textarea rows="2" data-r="quote"></textarea>`;
+  wrap.querySelector("button").onclick = () => wrap.remove();
+  $("extraSrc").appendChild(wrap);
+}
+
+async function rerunJob() {
+  const extra_news = $("extraNews").value.split("\n").map((s) => s.trim()).filter(Boolean);
+  const extra_core_sources = [];
+  for (const row of $("extraSrc").children) {
+    const get = (r) => row.querySelector(`[data-r=${r}]`).value.trim();
+    const src = { name: get("name"), url: get("url"), quote: get("quote") };
+    if (src.name || src.url || src.quote) extra_core_sources.push(src);
+  }
+  try {
+    const job = await api(`/api/jobs/${encodeURIComponent(state.currentJob.id)}/rerun`, {
+      method: "POST",
+      body: JSON.stringify({ extra_news, extra_core_sources, overrides: {} }),
+    });
+    toast("已提交重跑任务");
+    openJob(job.id);
+  } catch (e) { toast("重跑失败：" + e.message, true); }
+}
+
+async function cancelJob() {
+  if (!confirm("确定取消当前任务？")) return;
+  try {
+    await api(`/api/jobs/${encodeURIComponent(state.currentJob.id)}/cancel`, { method: "POST" });
+    toast("已请求取消");
+    refreshDetail();
+  } catch (e) { toast("取消失败：" + e.message, true); }
+}
+
+async function loadLog() {
+  try {
+    const text = await api(`/api/jobs/${encodeURIComponent(state.currentJob.id)}/log?chars=100000`);
+    $("logBody").textContent = text || "（空）";
+  } catch (e) { toast("加载日志失败：" + e.message, true); }
+}
+
+let _mdCache = {};
+async function renderMd(rendered) {
+  const id = state.currentJob.id;
+  try {
+    if (!_mdCache[id]) _mdCache[id] = await api(`/api/jobs/${encodeURIComponent(id)}/markdown`);
+    const text = _mdCache[id];
+    $("mdBody").innerHTML = rendered ? mdToHtml(text) : `<pre class="raw" style="border:0;padding:0">${esc(text)}</pre>`;
+  } catch (e) {
+    $("mdBody").textContent = "暂无报告文本：" + e.message;
+  }
+}
+
+/* ---------------- 迷你 Markdown 渲染（仅预览） ---------------- */
+function inlineMd(s) {
+  s = esc(s);
+  s = s.replace(/`([^`]+)`/g, "<code>$1</code>");
+  s = s.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+  s = s.replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+  return s;
+}
+
+function mdToHtml(md) {
+  const lines = md.replace(/\r/g, "").split("\n");
+  const out = [];
+  let para = [];
+  const flushPara = () => {
+    if (para.length) { out.push("<p>" + inlineMd(para.join(" ")) + "</p>"); para = []; }
+  };
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (/^\|/.test(line) && i + 1 < lines.length && /^\|[\s:|-]+\|?$/.test(lines[i + 1].trim())) {
+      flushPara();
+      const head = splitRow(line);
+      const rows = [];
+      i += 2;
+      while (i < lines.length && /^\|/.test(lines[i])) { rows.push(splitRow(lines[i])); i++; }
+      i--;
+      out.push("<table><thead><tr>" + head.map((c) => `<th>${inlineMd(c)}</th>`).join("") +
+        "</tr></thead><tbody>" + rows.map((r) =>
+          "<tr>" + head.map((_, k) => `<td>${inlineMd(r[k] || "")}</td>`).join("") + "</tr>").join("") +
+        "</tbody></table>");
+      continue;
+    }
+    const h = line.match(/^(#{1,4})\s+(.*)$/);
+    if (h) { flushPara(); out.push(`<h${h[1].length}>${inlineMd(h[2])}</h${h[1].length}>`); continue; }
+    if (/^>\s?/.test(line)) { flushPara(); out.push("<blockquote>" + inlineMd(line.replace(/^>\s?/, "")) + "</blockquote>"); continue; }
+    const li = line.match(/^\s*[-*]\s+(.*)$/);
+    if (li) { flushPara(); out.push("<p style='margin-left:1.2em'>• " + inlineMd(li[1]) + "</p>"); continue; }
+    if (!line.trim()) { flushPara(); continue; }
+    para.push(line);
+  }
+  flushPara();
+  return out.join("\n");
+}
+
+function splitRow(line) {
+  return line.trim().replace(/^\||\|$/g, "").split("|").map((c) => c.trim());
+}
+
+/* ---------------- 设置 ---------------- */
+async function loadSettings() {
+  try {
+    const cfg = await api("/api/settings");
+    $("tokenState").innerHTML = cfg.api_key_set
+      ? `<span class="ok-text">已配置</span>（${esc(cfg.api_key_masked)}）`
+      : '<span class="bad-text">未配置</span>，请填写 Token 后保存';
+    $("baseUrl").value = cfg.base_url || "";
+    $("model").value = cfg.model || "";
+    $("orgCfg").value = cfg.org || "";
+    updateTokenPill(cfg);
+    if (!$("org").value) $("org").value = cfg.org || "";
+  } catch (e) { toast("加载设置失败：" + e.message, true); }
+}
+
+function updateTokenPill(cfg) {
+  const pill = $("tokenPill");
+  const banner = $("tokenBanner");
+  if (banner) banner.classList.toggle("hidden", !!cfg.api_key_set);
+  if (cfg.api_key_set) {
+    pill.textContent = "Token 已配置 · " + cfg.api_key_masked;
+    pill.classList.remove("bad");
+  } else {
+    pill.textContent = "Token 未配置 · 点击设置";
+    pill.classList.add("bad");
+  }
+}
+
+async function saveSettings() {
+  const body = {
+    api_key: $("apiKey").value || null,
+    base_url: $("baseUrl").value.trim(),
+    model: $("model").value.trim(),
+    org: $("orgCfg").value.trim(),
+  };
+  try {
+    const cfg = await api("/api/settings", { method: "PUT", body: JSON.stringify(body) });
+    $("apiKey").value = "";
+    updateTokenPill(cfg);
+    await loadSettings();
+    toast("设置已保存");
+    if (!$("welcomeCard").classList.contains("hidden") && cfg.api_key_set) {
+      $("welcomeCard").classList.add("hidden");
+      showTab("create");  // 首启向导完成，直接进生成页
+    }
+  } catch (e) { toast("保存失败：" + e.message, true); }
+}
+
+async function testSettings() {
+  $("testResult").textContent = "测试中…";
+  try {
+    const r = await api("/api/settings/test", { method: "POST" });
+    $("testResult").innerHTML = `<span class="ok-text">连接正常</span>（${r.ms} ms）返回：${esc(r.reply)}`;
+  } catch (e) {
+    $("testResult").innerHTML = `<span class="bad-text">连接失败</span>：${esc(e.message)}`;
+  }
+}
+
+async function clearToken() {
+  if (!confirm("确定清除本机保存的 Token？")) return;
+  try {
+    const cfg = await api("/api/settings", { method: "PUT", body: JSON.stringify({ clear_api_key: true }) });
+    updateTokenPill(cfg);
+    await loadSettings();
+    toast("Token 已清除");
+  } catch (e) { toast("清除失败：" + e.message, true); }
+}
+
+/* ---------------- 初始化 ---------------- */
+(async function init() {
+  addSource();
+  try {
+    const cfg = await api("/api/settings");
+    updateTokenPill(cfg);
+    if (cfg.org) $("org").value = cfg.org;
+    if (cfg.first_run && !cfg.api_key_set) {
+      $("welcomeCard").classList.remove("hidden");
+      showTab("settings");
+    }
+  } catch (e) { /* 服务未就绪 */ }
+})();
+</script>
+</body>
+</html>
