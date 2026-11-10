@@ -5,8 +5,25 @@ from __future__ import annotations
 import argparse
 import os
 import socket
+import sys
 import threading
 import webbrowser
+from pathlib import Path
+
+
+def _ensure_stdio() -> None:
+    """PyInstaller windowed 模式（console=False）下 sys.stdout/stderr 为 None，
+    uvicorn 配置日志会 `sys.stderr.isatty()` 崩溃；print 也会 AttributeError。
+    重定向到 ~/.zstp/app.log，既防崩又留启动日志。"""
+    if sys.stdout is not None and sys.stderr is not None:
+        return
+    log_dir = Path.home() / ".zstp"
+    log_dir.mkdir(parents=True, exist_ok=True)
+    stream = open(log_dir / "app.log", "a", encoding="utf-8", buffering=1)
+    if sys.stdout is None:
+        sys.stdout = stream
+    if sys.stderr is None:
+        sys.stderr = stream
 
 
 def _find_port(preferred: int, host: str, tries: int = 5) -> int:
@@ -28,6 +45,8 @@ def main() -> None:
     parser.add_argument("--port", type=int, default=int(os.environ.get("ZSTP_PORT", "8765")))
     parser.add_argument("--open", action="store_true", help="启动后自动打开浏览器")
     args = parser.parse_args()
+
+    _ensure_stdio()  # 必须在首次 print/uvicorn 之前
 
     import uvicorn
 
