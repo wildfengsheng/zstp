@@ -18,8 +18,11 @@
 
 from __future__ import annotations
 
+import json
+import os
 import re
 from datetime import date, datetime
+from pathlib import Path
 from urllib.parse import urlparse
 
 # ---------------------------------------------------------------------------
@@ -63,6 +66,37 @@ TRUSTED_MEDIA_DOMAINS = {
     "southcn.com", "thepaper.cn", "cls.cn", "wallstreetcn.com", "guancha.cn",
     "sina.com.cn", "163.com", "qq.com", "sohu.com", "ifeng.com",
     "eastmoney.com", "10jqka.com.cn", "hexun.com", "jrj.com.cn",
+    # 国际主流媒体
+    "nytimes.com", "washingtonpost.com", "theguardian.com", "bbc.com", "bbc.co.uk",
+    "cnn.com", "nbcnews.com", "cnbc.com", "npr.org", "usatoday.com", "politico.com",
+    "axios.com", "thehill.com", "scmp.com", "nikkei.com", "ftchinese.com",
+    # 国际科技/商业媒体
+    "techcrunch.com", "theverge.com", "arstechnica.com", "wired.com", "venturebeat.com",
+    "theinformation.com", "businessinsider.com", "fortune.com", "forbes.com",
+    "semafor.com", "qz.com", "engadget.com", "zdnet.com", "protocol.com",
+    # 国内科技/财经媒体
+    "36kr.com", "tmtpost.com", "leiphone.com", "iyiou.com", "geekpark.net",
+    "pedaily.cn", "lieyunwang.com", "huxiu.com", "jiemian.com",
+}
+
+# 公司官网/官方发布（企业级"一手来源"，按官方 official 对待）
+CORPORATE_DOMAINS = {
+    # 国际科技公司
+    "anthropic.com", "openai.com", "google.com", "microsoft.com", "nvidia.com",
+    "meta.com", "apple.com", "amazon.com", "tesla.com", "netflix.com", "ibm.com",
+    "intel.com", "amd.com", "oracle.com", "salesforce.com", "adobe.com", "cisco.com",
+    "qualcomm.com", "arm.com", "samsung.com", "tsmc.com", "asml.com",
+    # AI 实验室/公司
+    "deepmind.com", "deepseek.com", "mistral.ai", "x.ai", "perplexity.ai",
+    "stability.ai", "runwayml.com", "huggingface.co", "eleuther.ai",
+    # 国内科技/互联网
+    "huawei.com", "tencent.com", "baidu.com", "alibaba.com", "alibabagroup.com",
+    "bytedance.com", "jd.com", "meituan.com", "xiaomi.com", "pinduoduo.com",
+    "antgroup.com", "iflytek.com", "sensetime.com", "iask.ai", "qwen.ai",
+    "zhipuai.cn", "moonshot.cn", "kimi.com", "minimax.io", "01.ai", "dashscope.aliyun.com",
+    # 科研/标准/国际组织
+    "arxiv.org", "who.int", "un.org", "worldbank.org", "imf.org", "oecd.org",
+    "federalreserve.gov", "whitehouse.gov", "sec.gov", "ecb.europa.eu", "europa.eu",
 }
 
 
@@ -81,15 +115,54 @@ def _match(host: str, domains: set[str]) -> bool:
 def source_tier(url: str) -> str:
     """official | trusted | unknown"""
     host = url_domain(url)
-    if _match(host, OFFICIAL_DOMAINS):
+    if _match(host, OFFICIAL_DOMAINS) or _match(host, CORPORATE_DOMAINS):
         return "official"
     if _match(host, TRUSTED_MEDIA_DOMAINS):
+        return "trusted"
+    if _match(host, _extra_whitelist().get("official", set())) or _match(host, _extra_whitelist().get("corporate", set())):
+        return "official"
+    if _match(host, _extra_whitelist().get("trusted", set())):
         return "trusted"
     return "unknown"
 
 
 def is_authoritative_url(url: str) -> bool:
     return source_tier(url) in ("official", "trusted")
+
+
+_EXTRA_WHITELIST_CACHE: dict | None = None
+
+
+def _extra_whitelist() -> dict:
+    """用户自维护白名单：~/.zstp/source_whitelist.json。
+
+    形如 {"official": ["example.gov.cn"], "corporate": ["myco.com"],
+          "trusted": ["somemedia.com"]}，与内置白名单合并（带缓存）。
+    用于把实名认证企业账号官网、内部媒体等加入白名单而无需改代码。
+    """
+    global _EXTRA_WHITELIST_CACHE
+    if _EXTRA_WHITELIST_CACHE is not None:
+        return _EXTRA_WHITELIST_CACHE
+    data: dict = {}
+    p = Path(__file__).parent.parent / ".zstp" / "source_whitelist.json"
+    env_home = os.environ.get("ZSTP_HOME")
+    if env_home:
+        p = Path(env_home) / "source_whitelist.json"
+    else:
+        home = Path.home() / ".zstp" / "source_whitelist.json"
+        p = home
+    if p.is_file():
+        try:
+            raw = json.loads(p.read_text(encoding="utf-8"))
+            if isinstance(raw, dict):
+                for k in ("official", "corporate", "trusted"):
+                    v = raw.get(k)
+                    if isinstance(v, list):
+                        data[k] = {str(x).strip().lower() for x in v if str(x).strip()}
+        except (OSError, ValueError):
+            pass
+    _EXTRA_WHITELIST_CACHE = data
+    return data
 
 
 # ---------------------------------------------------------------------------
@@ -135,7 +208,13 @@ def validate_core_source(src: dict) -> tuple[dict | None, str]:
         return None, f"{label}：URL 必须是 http(s) 绝对地址"
     tier = source_tier(url)
     if tier == "unknown":
-        return None, f"{label}：域名不在权威信源白名单内（{url_domain(url)}）"
+        # 用户显式提供的信源不再因域名不在内置白名单而直接拒绝：
+        # 下方"抓页 + 摘录逐字核对"已提供足够强的真实性证据（用户亲手从页面复制）。
+        # 内置白名单只用于拦模型自报的链接，不拦人工注入的信源。
+        tier = "trusted"
+        note_suffix = "；域名不在内置白名单，按用户注入+逐字核对采信"
+    else:
+        note_suffix = ""
     if len(_norm_text(quote)) < 8:
         return None, f"{label}：原文摘录过短（<8 字），无法核对"
     try:
@@ -146,8 +225,9 @@ def validate_core_source(src: dict) -> tuple[dict | None, str]:
     segments = [s for s in re.split(r"…|\.\.\.", _norm_text(quote)) if len(s) >= 6]
     if not segments or not all(s in page for s in segments):
         return None, f"{label}：摘录未能在页面原文中检出，拒绝作为核验依据"
-    return ({"name": label, "url": url, "quote": quote, "page_excerpt": page[:6000]},
-            f"{label}：校验通过（{tier}）")
+    return ({"name": label, "url": url, "quote": quote, "page_excerpt": page[:6000],
+             "tier": tier},
+            f"{label}：校验通过（{tier}）{note_suffix}")
 
 
 def merge_external_core_sources(verification: dict, extra_sources: list[dict] | None) -> dict:
@@ -169,11 +249,22 @@ def merge_external_core_sources(verification: dict, extra_sources: list[dict] | 
         seen.add(u)
         uniq.append(s)
     out["authoritative_sources"] = uniq
-    domains = {url_domain((s or {}).get("url", "")) for s in uniq
-               if str((s or {}).get("url", "")).lower().startswith(("http://", "https://"))
-               and len(str((s or {}).get("quote", "")).strip()) >= 8}
-    domains = {d for d in domains if _match(d, OFFICIAL_DOMAINS | TRUSTED_MEDIA_DOMAINS)}
-    official = {d for d in domains if _match(d, OFFICIAL_DOMAINS)}
+    # 逐字核对通过的信源：内置白名单域名计 official/trusted；
+    # 用户注入+逐字核对通过的非白名单域名也计入"独立权威"（人工背书 + 页面原文证据）
+    usable = [s for s in uniq
+              if str((s or {}).get("url", "")).lower().startswith(("http://", "https://"))
+              and len(str((s or {}).get("quote", "")).strip()) >= 8]
+    domains = set()
+    official = set()
+    for s in usable:
+        d = url_domain(s.get("url", ""))
+        if not d:
+            continue
+        if _match(d, OFFICIAL_DOMAINS) or _match(d, CORPORATE_DOMAINS):
+            official.add(d)
+            domains.add(d)
+        elif _match(d, TRUSTED_MEDIA_DOMAINS) or s.get("tier") in ("trusted", "official"):
+            domains.add(d)
     if (official or len(domains) >= 2) and out.get("status") != "confirmed":
         out["status"] = "confirmed"
         basis = (f"官方来源 {len(official)} 个" if official
@@ -291,9 +382,17 @@ def evaluate_core_event(verification: dict, *, allow_unverified: bool = False) -
     usable = [s for s in sources
               if str(s.get("url", "")).lower().startswith(("http://", "https://"))
               and len(str(s.get("quote", "")).strip()) >= 8]
-    domains = {url_domain(s.get("url", "")) for s in usable}
-    domains = {d for d in domains if _match(d, OFFICIAL_DOMAINS | TRUSTED_MEDIA_DOMAINS)}
-    official_domains = {d for d in domains if _match(d, OFFICIAL_DOMAINS)}
+    domains: set = set()
+    official_domains: set = set()
+    for s in usable:
+        d = url_domain(s.get("url", ""))
+        if not d:
+            continue
+        if _match(d, OFFICIAL_DOMAINS) or _match(d, CORPORATE_DOMAINS):
+            official_domains.add(d)
+            domains.add(d)
+        elif _match(d, TRUSTED_MEDIA_DOMAINS) or s.get("tier") in ("trusted", "official"):
+            domains.add(d)
     note = (verification or {}).get("note", "")
     confirmed = status == "confirmed" and (len(official_domains) >= 1 or len(domains) >= 2)
     detail_sources = "、".join(sorted(domains)) or "无"
@@ -329,16 +428,24 @@ def _extract_dates(text: str) -> list[date]:
 
 _VALUATION_RE = re.compile(r"市盈率|\bPE\b|\bPB\b|市净率|估值|股价|市值|元/股|目标价")
 
-# 前瞻性语境线索：验证期/数据发布计划/任期日程等未来年月属于计划性或制度性引用，不是时间线矛盾
-# （"州长就职日为2027年1月"这类客观制度日程曾被误判为"事件时间线不成立"而误拦整份报告）
+# 前瞻性语境线索：验证期/数据发布计划/任期日程/申报截止等未来年月属于计划性或制度性引用，不是时间线矛盾
+# （"州长就职日为2027年1月""2027年10月31日前完成专项审计"这类客观日程曾被误判为
+#  "事件时间线不成立"而误拦整份报告）
 _FORWARD_CUE_RE = re.compile(
     r"验证|核实|监测|发布|计划|预计|预期|拟于|将于|启动|实施|窗口|目标|展望|届时|跟踪|下一年度"
     r"|就职|上任|就任|任期|换届|宣誓|典礼|卸任|交接"
+    r"|截止|申报|有效期|期限|不迟于|之前|前完成|截至|缴|办结|报送"
 )
 
 
 def _future_date_refs(text: str, today: date) -> list[tuple[date, bool]]:
-    """返回 (未来日期, 是否前瞻语境)。上下文 ±30 字符含前瞻线索视为计划性引用。"""
+    """返回 (未来日期, 是否前瞻语境)。
+
+    判定依据（任一命中即前瞻）：
+    1. 上下文 ±30 字符含前瞻线索词（_FORWARD_CUE_RE：计划/截止/任期等）；
+    2. 结构性截止——日期后紧跟"前/之前/以前"（"2027年3月31日前完成/前在…嵌入"）；
+    3. 日期前紧邻"截止/不迟于/最迟/期限"。
+    """
     out: list[tuple[date, bool]] = []
     for m in _DATE_RE.finditer(text or ""):
         try:
@@ -347,50 +454,66 @@ def _future_date_refs(text: str, today: date) -> list[tuple[date, bool]]:
             continue
         if (d - today).days <= 31:
             continue
-        ctx = (text or "")[max(0, m.start() - 30): m.end() + 30]
-        out.append((d, bool(_FORWARD_CUE_RE.search(ctx))))
+        t = text or ""
+        ctx = t[max(0, m.start() - 30): m.end() + 30]
+        tail = t[m.end(): m.end() + 4]
+        head = t[max(0, m.start() - 8): m.start()]
+        fwd = bool(_FORWARD_CUE_RE.search(ctx)
+                   or re.match(r"^\s*(?:日|号|底|末|周末|年底|季度末)?\s*(?:之?前|以前)", tail)
+                   or re.search(r"(截止|不迟于|最迟|期限|截至|须在|应在)\s*$", head))
+        out.append((d, fwd))
     return out
 
 
 def evaluate_timeliness(claims: list[dict], sections: list[dict], event_time: str = "",
                         today: date | None = None) -> dict:
-    """时效性闸门：估值/价格类数字必须基于 365 天内的数据；事件不得在未来。"""
+    """时效性闸门：估值/价格类数字必须基于 365 天内的数据；事件不得在未来。
+
+    修正：只从 claims+event_time 里提取日期当"数据基准日"，正文背景资料不算入过期判定
+    （避免引用历史政策文档就被误拦）。前瞻计划/验证期按 _FORWARD_CUE_RE 识别放行。
+    """
     today = today or date.today()
     claim_text = "\n".join(str(c.get("statement", "")) for c in claims)
     section_text = "\n".join(s.get("content", "") for s in sections)
-    blob = claim_text + "\n" + section_text
-    dates = _extract_dates(blob) + _extract_dates(event_time)
+    # 只从 claims + event_time 提取日期——背景资料不算"数据基准日"的证据，只是参考语境
+    dates_from_claims = _extract_dates(claim_text)
+    dates_from_event = _extract_dates(event_time)
+    blob = claim_text + "\n" + section_text  # 仍用于全文前瞻语境识别
     warnings: list[str] = []
     blockers: list[str] = []
-    # 声明与事件时间里的未来日期一律阻断；正文只在无前瞻语境时阻断
-    hard_future = [d for d in _extract_dates(claim_text) + _extract_dates(event_time)
-                   if (d - today).days > 31]
-    sec_refs = _future_date_refs(section_text, today)
-    hard_future += [d for d, fwd in sec_refs if not fwd]
-    planned = sorted({d for d, fwd in sec_refs if fwd})
+    # 未来日期统一按"前瞻语境"判定（声明层同样适用——政策申报截止/审计期限是合法日程）；
+    # 无前瞻语境的未来日期（凭空出现的时间线）才阻断
+    all_refs = (_future_date_refs(claim_text + "\n" + event_time, today)
+                + _future_date_refs(section_text, today))
+    hard_future = sorted({d for d, fwd in all_refs if not fwd})
+    planned = sorted({d for d, fwd in all_refs if fwd})
     if hard_future:
         blockers.append(f"报告引用了未来日期 {max(hard_future).isoformat()}，事件/数据时间线不成立")
     if planned:
         warnings.append("正文含前瞻性计划/验证期日期 "
                         + "、".join(d.isoformat() for d in planned)
                         + "（按计划性引用放行）")
+    # 合并 claims+event_time 的日期（正文背景资料不算数据基准日）；未来日期不作为基准
+    all_dates = dates_from_claims + dates_from_event
+    past_dates = [d for d in all_dates if (today - d).days >= 0]
     has_valuation = bool(_VALUATION_RE.search(blob))
     if has_valuation:
-        if not dates:
+        # 估值类判断：完全没有可用的过去/当日基准日期或数据已过期时阻断
+        if not past_dates:
             blockers.append("含估值/价格类数字但无法确定数据基准日，禁止作为可发布结论")
         else:
-            latest = max(dates)
+            latest = max(past_dates)
             age = (today - latest).days
             if age > 365:
                 blockers.append(f"估值/价格数据基准日 {latest.isoformat()} 距今天 {age} 天（>365），已过期")
             elif age > 180:
                 warnings.append(f"数据基准日 {latest.isoformat()} 距今天 {age} 天，建议更新")
-    elif dates:
-        latest = max(dates)
+    elif past_dates:
+        latest = max(past_dates)
         if (today - latest).days > 730:
             warnings.append(f"报告引用日期最早/最新为 {latest.isoformat()}，时效性需人工确认")
     return {"name": "时效性", "passed": not blockers,
-            "detail": f"数据基准日 {max(dates).isoformat() if dates else '未识别'}",
+            "detail": f"数据基准日 {max(past_dates).isoformat() if past_dates else '未识别'}",
             "blockers": blockers, "warnings": warnings}
 
 
@@ -994,6 +1117,30 @@ def evaluate_opportunity_diversity(sections: list[dict]) -> dict:
             "blockers": [], "warnings": warnings}
 
 
+_URL_DATE_RE = re.compile(r"(?:^|[^\d])(20\d{2})(\d{2})(\d{2})(?:[^\d]|$)")
+
+
+def _event_time_from_verification(core_verification: dict | None) -> str:
+    """从核心信源 URL 提取事件日期（如 beijing.gov.cn/…/202611/t20261110_4939689.html）。
+
+    事件描述常不含日期（如"知识产权扶持"），画像的 event.time 也为空；
+    用户注入的官方信源 URL 里往往带发布日期，作为时效闸门的锚点，
+    防止模型引用的历史背景文档被误当成"数据基准日"。
+    """
+    best: str = ""
+    for s in ((core_verification or {}).get("authoritative_sources") or []):
+        u = str((s or {}).get("url", ""))
+        for m in _URL_DATE_RE.finditer(u):
+            try:
+                d = date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
+            except ValueError:
+                continue
+            cand = d.isoformat()
+            if cand > best:
+                best = cand
+    return best
+
+
 def run_gates(*, claims: list[dict], sections: list[dict], summary: str = "",
               event_time: str = "", core_verification: dict | None = None,
               fact_blocked: list[dict] | None = None,
@@ -1002,6 +1149,9 @@ def run_gates(*, claims: list[dict], sections: list[dict], summary: str = "",
               event_desc: str = "") -> dict:
     """汇总门禁。返回 {passed, blockers, warnings, checks, publication_status}。"""
     checks: list[dict] = []
+    if not event_time:
+        # 事件描述无日期时，用核心信源 URL 里的发布日期作时效锚点
+        event_time = _event_time_from_verification(core_verification)
     if core_verification is not None:
         checks.append(evaluate_core_event(core_verification, allow_unverified=allow_unverified_event))
     checks.append(evaluate_timeliness(claims, sections, event_time))

@@ -17,6 +17,7 @@
 
 import io
 import logging
+import os
 import re
 from collections import Counter
 from datetime import datetime
@@ -812,16 +813,30 @@ _CJK_FONT_CANDIDATES = [
 
 
 def _cjk_font_candidates() -> list[str]:
-    """macOS 系统字体 + 打包/用户目录中的捆绑字体（Windows 无 mac 字体，全靠捆绑）。"""
+    """中文字体候选：Windows 系统 TrueType + macOS 系统 .ttf + 用户目录字体。
+
+    注意：CFF(PostScript) 轮廓字体（如 HiraginoSansGB、部分 PingFang 版本）
+    reportlab 的 TTFont 无法解析会直接抛 TTFError 崩溃导出——由 _is_glyf_font 过滤。
+    """
     paths: list[str] = []
-    try:
-        from zstp_app.resources import resource_path
-        paths.append(str(resource_path("assets/HiraginoSansGB-Regular.ttf")))
-    except ImportError:
-        pass
-    paths.append(str(Path.home() / ".zstp" / "assets" / "HiraginoSansGB-Regular.ttf"))
-    paths.extend(_CJK_FONT_CANDIDATES)
+    if os.name == "nt":
+        # Windows 自带 TrueType(glyf) 中文字体
+        paths += [r"C:\Windows\Fonts\simhei.ttf",       # 黑体
+                  r"C:\Windows\Fonts\simkai.ttf",       # 楷体
+                  r"C:\Windows\Fonts\simfang.ttf"]      # 仿宋
+    paths.extend(_CJK_FONT_CANDIDATES)                   # macOS 系统 .ttf（Arial Unicode 等）
+    paths.append(str(Path.home() / ".zstp" / "assets" / "PingFangSC-Regular.ttf"))
     return paths
+
+
+def _is_glyf_font(path: str) -> bool:
+    """TrueType(glyf) 轮廓才被 reportlab 支持；CFF 字体返回 False。"""
+    try:
+        from fontTools.ttLib import TTFont
+        with TTFont(path, fontNumber=0, lazy=True) as f:
+            return "glyf" in f and "CFF " not in f
+    except Exception:  # noqa: BLE001 - 无法解析的一律不用
+        return False
 
 # PingFang.ttc 提取出的 TTF 缓存（xhtml2pdf 不认 ttc，fontTools 可解包）。
 # 冻结态：优先用包内捆绑字体，其次缓存到用户目录（包内目录不可长期写）。
@@ -860,9 +875,12 @@ def _extract_pingfang_sc() -> str:
 
 
 def _find_cjk_font() -> str:
-    """优先 PingFang SC（渲染质量最好），其次现成 TTF。"""
-    return _extract_pingfang_sc() or next(
-        (p for p in _cjk_font_candidates() if Path(p).exists()), "")
+    """优先 PingFang SC（渲染质量最好），其次现成 TTF；CFF 轮廓字体一律跳过。"""
+    cand = _extract_pingfang_sc()
+    if cand and _is_glyf_font(cand):
+        return cand
+    return next(
+        (p for p in _cjk_font_candidates() if Path(p).exists() and _is_glyf_font(p)), "")
 
 
 _CSS = """
