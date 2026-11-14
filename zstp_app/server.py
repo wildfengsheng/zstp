@@ -108,6 +108,11 @@ def create_job(req: JobRequest) -> dict:
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
+    except Exception as exc:  # noqa: BLE001 - 把异常原文回传，用户端提示即可定位病因
+        import traceback
+        traceback.print_exc()
+        raise HTTPException(status_code=500,
+                            detail=f"{type(exc).__name__}: {exc}")
     return _job_summary(job)
 
 
