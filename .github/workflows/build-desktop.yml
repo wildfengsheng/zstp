@@ -16,6 +16,8 @@ jobs:
           python-version: "3.12"
       - run: pip install -r requirements.txt -r requirements-ui.txt pyinstaller
       - run: bash packaging/build_mac.sh
+      - name: Selftest（离线渲染 docx/pdf，防打包遗漏）
+        run: dist/zstp.app/Contents/MacOS/zstp --selftest
       - uses: actions/upload-artifact@v4
         with:
           name: zstp-mac-dmg
@@ -30,6 +32,8 @@ jobs:
           python-version: "3.12"
       - run: pip install -r requirements.txt -r requirements-ui.txt pyinstaller
       - run: pyinstaller packaging/zstp.spec --clean --noconfirm
+      - name: Selftest（离线渲染 docx/pdf，防打包遗漏）
+        run: dist/zstp/zstp.exe --selftest
       # Inno Setup 编译安装程序
       - name: Install Inno Setup
         run: choco install innosetup --no-progress -y

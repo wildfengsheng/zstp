@@ -161,6 +161,8 @@ class CoreVerification(BaseModel):
     authoritative_sources: list[CoreSource] = Field(default_factory=list)
     contradictions: list[str] = Field(default_factory=list)
     note: str = ""
+    # 程序检索回传证据（放宽门禁用）：{count: 命中条数, domains: 去重域名列表}
+    tool_evidence: dict = Field(default_factory=dict)
 
 
 class SentimentResult(BaseModel):
@@ -2633,6 +2635,16 @@ class ReportFramework:
                         or "摘录" in src_note or "白名单" in src_note:
                     logger.info("外部核心信源：%s", src_note)
             cv = CoreVerification(**merged)
+        # 记录程序检索回传证据（发布门禁放宽判定用：非权威但有真实相关来源）
+        try:
+            from report_gates import url_domain as _ud
+            results = tool.get("results") or []
+            cv.tool_evidence = {
+                "count": len(results),
+                "domains": sorted({d for d in (_ud(r.get("url", "")) for r in results) if d})[:8],
+            }
+        except Exception:  # noqa: BLE001 - 证据收集失败不影响核验
+            pass
         return cv
 
     _REG_QUERY_RE = re.compile(r"监管|处罚|整顿|督察|事故|专项检查|通报|罚款|整改|新规|条例|办法")

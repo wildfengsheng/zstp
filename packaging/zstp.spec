@@ -2,7 +2,7 @@
 # 构建：pyinstaller packaging/zstp.spec --clean --noconfirm
 # 产物：dist/zstp.app（Mac）/ dist/zstp/（Windows，配合 Inno Setup）
 
-from PyInstaller.utils.hooks import collect_data_files
+from PyInstaller.utils.hooks import collect_data_files, collect_submodules
 
 import os
 
@@ -14,8 +14,9 @@ datas = [
     (os.path.join(ROOT, "zstp_app/static"), "zstp_app/static"),
     (os.path.join(ROOT, "assets"), "assets"),
 ]
-# matplotlib 的 mpl-data（字体/样式）不在包内就起不来；xhtml2pdf 有模板资源
-for pkg in ("matplotlib", "xhtml2pdf"):
+# matplotlib 的 mpl-data（字体/样式）、xhtml2pdf 模板、python-docx 的
+# templates/default-header.xml 等数据文件不在包内运行时直接 FileNotFoundError
+for pkg in ("matplotlib", "xhtml2pdf", "docx"):
     try:
         datas += collect_data_files(pkg)
     except Exception:
@@ -32,6 +33,9 @@ hiddenimports = [
     # 其他易被漏掉的
     "json_repair", "langgraph.checkpoint.sqlite",
 ]
+# xhtml2pdf 触发 reportlab.graphics.barcode 动态导入（code128 等），钩子收不全会运行时崩
+hiddenimports += [m for m in collect_submodules("reportlab.graphics.barcode")
+                  if not m.startswith("reportlab.graphics.barcode.test")]
 
 a = Analysis(
     [os.path.join(ROOT, "packaging/desktop_entry.py")],

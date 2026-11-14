@@ -408,6 +408,17 @@ def evaluate_core_event(verification: dict, *, allow_unverified: bool = False) -
         return {"name": "核心事件真实性", "passed": True, "detail": detail,
                 "warnings": ["核心事件未获双权威源确认，仅按用户显式豁免继续（--allow-unverified-event）；"
                              "本报告只能作为内部稿，禁止对外发布"]}
+    # 放宽模式（用户决策 2026-11-15）：未获权威信源确认，但程序检索真实命中了
+    # 多个独立域名的相关来源（非模型编造）→ 允许产出报告，标注非权威信源版、仅限内部。
+    ev = (verification or {}).get("tool_evidence") or {}
+    supporting = [d for d in (ev.get("domains") or []) if d]
+    if status != "contradicted" and len(supporting) >= 3:
+        doms = "、".join(supporting[:5])
+        return {"name": "核心事件真实性", "passed": True,
+                "detail": (f"未获权威信源确认（{status}）；程序检索命中 {ev.get('count', 0)} 条"
+                           f"相关来源（{doms}），按放宽模式放行"),
+                "warnings": [f"【非权威信源版】核心事件仅由检索来源支撑（{doms}），"
+                             "无官方/权威媒体确认；结论须人工复核，仅限内部使用，禁止对外发布"]}
     issue = ("核心事件与公开检索结果矛盾，已停止生成：" if status == "contradicted"
              else "核心事件未获权威信源确认，已停止生成：") + detail
     return {"name": "核心事件真实性", "passed": False, "detail": detail, "blockers": [issue]}
@@ -459,7 +470,7 @@ def _future_date_refs(text: str, today: date) -> list[tuple[date, bool]]:
         tail = t[m.end(): m.end() + 4]
         head = t[max(0, m.start() - 8): m.start()]
         fwd = bool(_FORWARD_CUE_RE.search(ctx)
-                   or re.match(r"^\s*(?:日|号|底|末|周末|年底|季度末)?\s*(?:之?前|以前)", tail)
+                   or re.match(r"^\s*[日号月底末周季]*\s*(?:之?前|以前)", tail)
                    or re.search(r"(截止|不迟于|最迟|期限|截至|须在|应在)\s*$", head))
         out.append((d, fwd))
     return out
@@ -1203,6 +1214,12 @@ def run_gates(*, claims: list[dict], sections: list[dict], summary: str = "",
     core_unconfirmed = core_verification is not None and core_status != "confirmed"
     if not passed:
         publication_status = "发布阻断"
+    elif core_unconfirmed and core_status != "contradicted":
+        ev = (core_verification or {}).get("tool_evidence") or {}
+        if len([d for d in (ev.get("domains") or []) if d]) >= 3:
+            publication_status = "内部稿·非权威信源版（禁止对外发布）"
+        else:
+            publication_status = "内部稿·核心事件未确认，禁止对外发布"
     elif core_unconfirmed:
         # 核心事件未经双权威源确认时，即使 --allow-unverified-event / 人工审批
         # 也只能作为内部稿，禁止对外发布。
