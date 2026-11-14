@@ -1004,6 +1004,11 @@ def _flat_headings_before_tables(html: str) -> str:
     return _FLAT_HEADING_RE.sub(r'<\1 class="flat">\2</\1>\3\4', html)
 
 
+try:
+    import fitz  # PyMuPDF：PDF 末页留白/孤悬标题排版优化
+except ImportError:  # 缺失时优雅降级：排版微调功能关闭，导出不受影响
+    fitz = None
+
 _DISCLAIMER_HTML_RE = re.compile(
     r"(<h2>(?:分析边界与免责声明|免责声明)</h2>\s*<ul>.*?</ul>)", re.S)
 
@@ -1020,8 +1025,8 @@ def _set_disclaimer_class(html: str, cls: str) -> str:
 
 def _tail_blank_ratio(pdf_bytes: bytes) -> float:
     """末页正文底边以下的留白占比（页码由后处理盖印，模版正文里没有页脚行）。"""
-    import fitz
-
+    if fitz is None:
+        return 0.5  # 中性值：不触发末页收缩重排
     doc = fitz.open(stream=pdf_bytes, filetype="pdf")
     page = doc[-1]
     bottoms = [ln["bbox"][3] for b in page.get_text("dict")["blocks"]
@@ -1034,8 +1039,8 @@ def _tail_blank_ratio(pdf_bytes: bytes) -> float:
 
 def _orphan_heading_texts(pdf_bytes: bytes, min_size: float = 12.5) -> set[str]:
     """找出"孤零零落在页面最底部"的标题（标题后无正文，表格被推到下一页）。"""
-    import fitz
-
+    if fitz is None:
+        return set()  # PyMuPDF 缺失：跳过孤悬标题优化
     found: set[str] = set()
     doc = fitz.open(stream=pdf_bytes, filetype="pdf")
     for page in doc:
