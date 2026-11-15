@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import time
 
 import pytest
@@ -18,7 +19,12 @@ def isolated(tmp_path, monkeypatch):
     monkeypatch.setenv("ZSTP_CLUSTER_DB", str(tmp_path / "clusters.sqlite"))
     monkeypatch.delenv("QWEN_API_KEY", raising=False)
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    # 状态库连接与派生缓存随测试目录重置（否则跨测试串库）
+    runner._DB = None
+    runner._DERIVE_CACHE.clear()
     yield
+    runner._DB = None
+    runner._DERIVE_CACHE.clear()
 
 
 def _job(event="测试事件：某地发布新政", options=None, news_items=None, sources=None):
@@ -55,9 +61,11 @@ def _write_fake_run(job_id: str, *, blocked=False) -> None:
         "publication_status": "内部稿·待人工审核" if not blocked else "禁止对外",
     }
     (jdir / "report.gates.json").write_text(json.dumps(gates, ensure_ascii=False), encoding="utf-8")
-    (jdir / "report.meta.json").write_text(json.dumps({
-        "review": {"verdict": "pass", "summary": "通过", "issues": []},
-    }, ensure_ascii=False), encoding="utf-8")
+    if not blocked:
+        # 阻断稿不产审核结论（核心闸门拦下的任务没走到审核阶段）
+        (jdir / "report.meta.json").write_text(json.dumps({
+            "review": {"verdict": "pass", "summary": "通过", "issues": []},
+        }, ensure_ascii=False), encoding="utf-8")
     md = "# 执行摘要\n\n正文段落。\n"
     if blocked:
         (jdir / "report.BLOCKED.md").write_text(md, encoding="utf-8")
@@ -68,12 +76,12 @@ def _write_fake_run(job_id: str, *, blocked=False) -> None:
 
 
 def _fake_execute_factory(blocked=False):
+    """v2 契约：假执行器扮演 worker——认领（CAS）→ 写产物 → 自己写终态。"""
     def fake(job_id: str) -> None:
-        job = runner._read_job_raw(job_id)
+        if not runner._state_transition(job_id, (runner.QUEUED,), runner.RUNNING):
+            return
         _write_fake_run(job_id, blocked=blocked)
-        job.update(status=runner.RUNNING, exit_code=0, duration_s=12.0)
-        job = runner.finalize(job)
-        runner._write_job(job)
+        runner._finalize_state(job_id, 0, 12.0)
     return fake
 
 
@@ -195,14 +203,19 @@ def test_finalize_error_without_artifacts():
 
 
 def test_refresh_dead_running_job_finalizes():
+    """v2 契约：读路径只读不判死；死进程回收是启动 recover_jobs 的职责。"""
     job = _job()
     runner.job_dir(job["id"]).mkdir(parents=True, exist_ok=True)
     _write_fake_run(job["id"])
     job.update(status=runner.RUNNING, pid=99999999, exit_code=0)
     runner._write_job(job)
+    # 读路径绝不改状态（ RUNNING + 死 pid 也保持 running——worker 才是写者）
+    out = runner.get_job(job["id"])
+    assert out["status"] == runner.RUNNING
+    # 启动回收：worker 已死 → 从产物派生终态
+    runner.recover_jobs()
     out = runner.get_job(job["id"])
     assert out["status"] == runner.OK
-    assert runner._read_job_raw(job["id"])["status"] == runner.OK
 
 
 def test_cancel_queued_job():
@@ -486,13 +499,17 @@ def test_stats_endpoint(tmp_path):
             (False, {"passed": True, "blockers": [], "checks": []})]):
         job = _job(event=f"看板测试事件{i}")
         _write_fake_run(job["id"], blocked=blocked)
+        # v2 契约：review/gate 从产物派生——用产物文件控制审核结论分布
+        if not blocked:
+            (runner.job_dir(job["id"]) / "report.meta.json").write_text(json.dumps({
+                "review": {"verdict": "revise", "summary": "s", "issues": []},
+            }, ensure_ascii=False), encoding="utf-8")
         job.update({
             "status": "gate_blocked" if blocked else "ok",
             "created_at": "2026-11-09T12:00:00",
             "updated_at": "2026-11-09T12:10:00",
             "duration_s": 300.0,
             "gate": gate,
-            "review": None if blocked else {"verdict": "revise", "summary": "s", "issues": []},
         })
         runner._write_job(job)
 
@@ -507,3 +524,66 @@ def test_stats_endpoint(tmp_path):
         assert dict(s["top_blockers"])["核心事件未确认"] == 1
         today = s["daily"][-1]
         assert today["date"] and len(s["daily"]) == 7
+
+
+# -- runner v2 状态机（单一写者契约） -------------------------------------------
+
+def test_state_machine_single_writer_contract():
+    jid = runner.new_job_id("状态机契约")
+    runner.job_dir(jid).mkdir(parents=True)
+    job = _job(event="状态机契约")
+    job["id"] = jid
+    runner._write_job(job)
+    runner._state_upsert(jid, runner.QUEUED)
+    assert runner._state_get(jid)["status"] == runner.QUEUED
+
+    # 认领是 CAS：首次成功，二次（重复消费/竞争线程）必须失败
+    assert runner._state_transition(jid, (runner.QUEUED,), runner.RUNNING, pid=111)
+    assert not runner._state_transition(jid, (runner.QUEUED,), runner.RUNNING)
+
+    # worker 写终态；终态后任何 running→x 迁移都被守卫拒绝（不可覆盖）
+    _write_fake_run(jid)
+    runner._finalize_state(jid, 0, 5.0)
+    st = runner._state_get(jid)
+    assert st["status"] == runner.OK and st["duration_s"] == 5.0
+    assert not runner._state_transition(jid, (runner.RUNNING,), runner.ERROR, error="x")
+    assert not runner._state_request_cancel(jid)  # 终态任务不可再取消
+
+    # 读路径纯只读：get_job 不改变状态库
+    before = runner._state_get(jid)
+    runner.get_job(jid)
+    assert runner._state_get(jid) == before
+
+
+def test_cancel_running_marks_cancelled_when_worker_dies():
+    jid = runner.new_job_id("取消运行中")
+    job = _job(event="取消运行中")
+    job["id"] = jid
+    runner.job_dir(jid).mkdir(parents=True)
+    runner._write_job(job)
+    runner._state_upsert(jid, runner.RUNNING, pid=99999999)  # 已死进程
+    out = runner.cancel_job(jid)
+    assert out["status"] == runner.CANCELLED
+    assert runner._state_get(jid)["status"] == runner.CANCELLED
+
+
+def test_worker_entry_writes_terminal_state():
+    """worker 进程入口自己写终态（服务重启不丢状态的核心机制）。"""
+    jid = runner.new_job_id("worker终态")
+    job = _job(event="worker终态")
+    job["id"] = jid
+    runner.job_dir(jid).mkdir(parents=True)
+    runner._write_job(job)
+    runner._state_upsert(jid, runner.RUNNING, pid=os.getpid())
+
+    orig = runner.run_worker_job
+    def _mock_run(jid_):
+        _write_fake_run(jid_)
+        return 0
+    runner.run_worker_job = _mock_run
+    try:
+        runner.worker_entry(jid)
+    finally:
+        runner.run_worker_job = orig
+    st = runner._state_get(jid)
+    assert st["status"] == runner.OK  # worker 自己写了终态

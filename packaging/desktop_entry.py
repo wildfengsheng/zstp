@@ -46,8 +46,8 @@ def main() -> None:
     if "--selftest" in sys.argv:
         sys.exit(_selftest())
     if len(sys.argv) >= 3 and sys.argv[1] == "--worker":
-        from zstp_app.runner import run_worker_job
-        sys.exit(run_worker_job(sys.argv[2]))
+        from zstp_app.runner import worker_entry
+        sys.exit(worker_entry(sys.argv[2]))
     sys.argv = [sys.argv[0], "--open"]
     from zstp_app.__main__ import main as serve
     serve()
