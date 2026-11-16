@@ -813,10 +813,12 @@ _CJK_FONT_CANDIDATES = [
 
 
 def _cjk_font_candidates() -> list[str]:
-    """中文字体候选：Windows 系统 TrueType + macOS 系统 .ttf + 用户目录字体。
+    """中文字体候选：Windows 系统 TrueType + 包内捆绑 STHeitiMedium（glyf 子集化）
+    + macOS 系统 .ttf + 用户目录字体。
 
-    注意：CFF(PostScript) 轮廓字体（如 HiraginoSansGB、部分 PingFang 版本）
-    reportlab 的 TTFont 无法解析会直接抛 TTFError 崩溃导出——由 _is_glyf_font 过滤。
+    注意：①CFF(PostScript) 轮廓字体（HiraginoSansGB 等）reportlab 无法解析直接崩；
+    ②冻结态下 xhtml2pdf 资源策略禁止读应用目录外的文件（含 /System 字体）——
+    所以包内必须自带一份 glyf 字体（assets/STHeitiMedium.ttf）。
     """
     paths: list[str] = []
     if os.name == "nt":
@@ -824,8 +826,15 @@ def _cjk_font_candidates() -> list[str]:
         paths += [r"C:\Windows\Fonts\simhei.ttf",       # 黑体
                   r"C:\Windows\Fonts\simkai.ttf",       # 楷体
                   r"C:\Windows\Fonts\simfang.ttf"]      # 仿宋
-    paths.extend(_CJK_FONT_CANDIDATES)                   # macOS 系统 .ttf（Arial Unicode 等）
+    # 包内捆绑字体（冻结态唯一不受 xhtml2pdf 资源策略拦截的中文字体）
+    try:
+        from zstp_app.resources import resource_path
+        paths.append(str(resource_path("assets/STHeitiMedium.ttf")))
+    except ImportError:
+        pass
+    paths.append(str(Path(__file__).parent / "assets" / "STHeitiMedium.ttf"))  # 开发态
     paths.append(str(Path.home() / ".zstp" / "assets" / "PingFangSC-Regular.ttf"))
+    paths.extend(_CJK_FONT_CANDIDATES)                   # macOS 系统 .ttf（Arial Unicode 等）
     return paths
 
 
