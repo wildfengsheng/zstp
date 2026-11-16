@@ -122,3 +122,86 @@ def test_official_source_still_confirms_normally():
          "quote": "x" * 20}]}
     r = g.evaluate_core_event(cv)
     assert r["passed"] and "官方来源" in r["detail"]
+
+
+# -- 训练记忆泄漏（2026-11-17 用户暴怒驱动："2024 记忆写进 2026 报告"） ----------
+
+def test_training_memory_claim_demoted():
+    from report_langchain_framework import ReportFramework
+    claims = [
+        {"id": "1", "statement": "截至知识截止时间（2024年），黄仁勋并未辞职",
+         "confidence": "高", "url": "https://example.com/x", "quote": "x", "source": "x"},
+        {"id": "2", "statement": "根据《2023年度公告》数据", "confidence": "高",
+         "url": "https://example.com/y", "quote": "y", "source": "y"},
+    ]
+    out = ReportFramework._postprocess_claims(claims)
+    assert out[0]["confidence"] == "低" and out[0]["url"] == "" and "训练记忆" in out[0]["note"]
+    assert out[1]["confidence"] == "高"  # 正常声明不受影响
+
+
+def test_training_memory_sentence_scrubbed():
+    from report_langchain_framework import ReportFramework
+    data = {"sections": [{"title": "事件概述", "level": 2,
+            "content": "黄仁勋辞职引发关注。截至知识截止时间（2024年），黄仁勋并未辞职。据报道…"}],
+            "claims": []}
+    out = ReportFramework._strip_forbidden(data)
+    assert "知识截止" not in out["sections"][0]["content"]
+    assert "据报道" in out["sections"][0]["content"]
+
+
+# -- 未实际发生 × 商机非空 一致性门禁（黄仁勋报告自相矛盾） ---------------------
+
+def test_non_occur_with_opportunities_blocked():
+    sections = [
+        {"title": "事件概述", "content": "因'黄仁勋辞职'事件未实际发生，不存在直接变动主体。"},
+        {"title": "商业机会转化路径", "content": "### 商机方向 1：AI芯片能效合规监测服务\n|项目|内容|"},
+    ]
+    r = g.evaluate_event_reality_coherence(sections, "该事件未实际发生")
+    assert not r["passed"] and "逻辑自相矛盾" in r["blockers"][0]
+
+
+def test_non_occur_without_opportunities_passes():
+    sections = [{"title": "事件概述", "content": "因'黄仁勋辞职'事件未实际发生，本节无可列示主体。"}]
+    r = g.evaluate_event_reality_coherence(sections, "传闻不实")
+    assert r["passed"]
+
+
+def test_real_event_with_opportunities_passes():
+    sections = [
+        {"title": "事件概述", "content": "2026年11月北京市知识产权局发布产品征集通知，属实。"},
+        {"title": "商业机会转化路径", "content": "### 商机方向 1：知识产权保险经纪服务"},
+    ]
+    r = g.evaluate_event_reality_coherence(sections, "事件属实")
+    assert r["passed"]
+
+
+# -- 模板花括号逃逸防线（2026-11-17 自伤事故：纪律文字写 {中文变量} 炸掉生成） -----
+
+def test_module_prompt_templates_brace_safe():
+    """所有生成模板的单花括号变量必须属于已知占位符集合，且能被 LangChain 解析。"""
+    import re as _re
+    from langchain_core.prompts import ChatPromptTemplate
+    from report_langchain_framework import EventProfile, _build_module_prompt, MODULE_REGISTRY
+
+    profile = EventProfile(event_nature="policy_support", valence="positive")
+    allowed = {"event_desc", "news_text", "claim_rules", "today", "today_date",
+               "conduction_hint", "opportunity_hint", "module_name", "module_goal",
+               "module_title", "module_focus", "profile_json", "date_hint",
+               "profile_summary", "module_requirements", "source_date"}
+    for mid, mod in list(MODULE_REGISTRY.items()):
+        tpl = _build_module_prompt(profile, mod)
+        tmpl = ChatPromptTemplate.from_template(tpl)
+        bad = [v for v in tmpl.input_variables if v not in allowed]
+        assert not bad, f"模块 {mid} 模板含未注册变量 {bad}（疑似漏转义花括号）"
+        tmpl.format(**{v: "测试" for v in tmpl.input_variables})
+
+
+def test_claim_rules_block_no_brace_variables():
+    """纪律块本身不得含任何未转义模板变量（它会被注入所有模板）。
+
+    用 LangChain 原生解析判定（手写正则无法区分 {{转义}} 与 {变量}）。
+    """
+    from langchain_core.prompts import ChatPromptTemplate
+    from report_langchain_framework import _claim_rules_block
+    tmpl = ChatPromptTemplate.from_template(_claim_rules_block())
+    assert tmpl.input_variables == [], f"纪律块含未转义变量: {tmpl.input_variables}"

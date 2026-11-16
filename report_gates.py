@@ -868,6 +868,37 @@ def evaluate_calculations(claims: list[dict], sections: list[dict]) -> dict:
             "blockers": blockers, "warnings": warnings}
 
 
+def evaluate_event_reality_coherence(sections: list[dict], summary: str = "") -> dict:
+    """事件未实际发生与商机推演的逻辑自洽门禁。
+
+    若报告在摘要/事件概述中明确断言"事件未实际发生/不实传闻/辟谣"，
+    则商机方向/商机矩阵必须为空——给不存在的事件编商机报告是自相矛盾的产物。
+    （用户实测案例："黄仁勋辞职"未发生，旧版报告却列了 7 个商机方向。）
+    """
+    blob = "\n".join([summary or ""] + [str(s.get("content", "")) for s in sections])
+    overview_zone = "\n".join([summary or ""]
+                              + [str(s.get("content", "")) for s in sections
+                                 if re.search(r"概述|定性|简介", str(s.get("title", "")))])
+    non_occur = re.compile(
+        r"未实际发生|并未发生|没有发生|事件不实|传闻不实|不实传闻|属于不实|辟谣|子虚乌有|不实信息")
+    markers = non_occur.findall(overview_zone) or non_occur.findall(blob[:4000])
+    if not markers:
+        return {"name": "事件真实性-商机自洽", "passed": True,
+                "detail": "未见'事件未发生'断言", "blockers": [], "warnings": []}
+    has_opp = bool(re.search(r"商机方向\s*\d+|商机方向[一二三四五六七八九十]|商机矩阵",
+                             "\n".join(str(s.get("content", "")) for s in sections)))
+    if has_opp:
+        return {"name": "事件真实性-商机自洽", "passed": False,
+                "detail": "报告断言事件未实际发生，但仍含商机推演",
+                "blockers": ["报告明确事件未实际发生（如'{0}'类表述），却仍含商机方向/商机矩阵——"
+                             "给不存在的事件编商机报告，逻辑自相矛盾；请将该报告标记为"
+                             "不实信息核查结论，禁止含商机推演".format(markers[0])],
+                "warnings": []}
+    return {"name": "事件真实性-商机自洽", "passed": True,
+            "detail": "事件未实际发生，未含商机推演（正确）",
+            "blockers": [], "warnings": []}
+
+
 def evaluate_consistency(claims: list[dict], sections: list[dict]) -> dict:
     """一致性与计算：引用越界、高可信缺 quote、声明编号重复。"""
     blockers: list[str] = []
@@ -1177,6 +1208,7 @@ def run_gates(*, claims: list[dict], sections: list[dict], summary: str = "",
     checks.append(evaluate_officialese(sections))
     checks.append(evaluate_opportunity_diversity(sections))
     checks.append(evaluate_consistency(claims, sections))
+    checks.append(evaluate_event_reality_coherence(sections, summary))
     checks.append(evaluate_human(meta, approved_by))
 
     blockers: list[str] = []
