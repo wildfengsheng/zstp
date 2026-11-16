@@ -866,7 +866,12 @@ async function submitJob() {
 /* ---------------- 任务列表 ---------------- */
 async function loadJobs() {
   try {
-    state.jobs = await api("/api/jobs?limit=100");
+    const data = await api("/api/jobs?limit=100");
+    if (!Array.isArray(data)) {
+      toast("加载任务失败：服务返回了非列表数据（可能被代理/插件拦截），请检查网络或硬刷新", true);
+      return;
+    }
+    state.jobs = data;
     renderJobs();
   } catch (e) { toast("加载任务失败：" + e.message, true); }
 }
@@ -876,16 +881,20 @@ function renderJobs() {
   $("jobsEmpty").classList.toggle("hidden", state.jobs.length > 0);
   $("jobsRefresh").textContent = "每 5 秒自动刷新 · 共 " + state.jobs.length + " 个";
   body.innerHTML = state.jobs.map((j) => {
-    const gate = j.gate_passed === true ? '<span class="ok-text">通过</span>'
-      : j.gate_passed === false ? '<span class="bad-text">未通过</span>' : '<span class="muted">—</span>';
-    const dur = j.duration_s ? `${j.duration_s}s` : "—";
-    return `<tr>
-      <td class="muted" style="font-family:var(--mono);font-size:12px">${esc((j.created_at || "").replace("T", " "))}</td>
-      <td>${esc((j.event || "").slice(0, 60))}</td>
-      <td><span class="badge ${j.status}">${STATUS_LABEL[j.status] || j.status}</span></td>
-      <td>${gate}</td><td class="muted">${dur}</td>
-      <td><button class="ghost" onclick="openJob('${esc(j.id)}')">查看</button></td>
-    </tr>`;
+    try {
+      const gate = j.gate_passed === true ? '<span class="ok-text">通过</span>'
+        : j.gate_passed === false ? '<span class="bad-text">未通过</span>' : '<span class="muted">—</span>';
+      const dur = j.duration_s ? `${j.duration_s}s` : "—";
+      return `<tr>
+        <td class="muted" style="font-family:var(--mono);font-size:12px">${esc((j.created_at || "").replace("T", " "))}</td>
+        <td>${esc((j.event || "").slice(0, 60))}</td>
+        <td><span class="badge ${j.status}">${STATUS_LABEL[j.status] || j.status}</span></td>
+        <td>${gate}</td><td class="muted">${dur}</td>
+        <td><button class="ghost" onclick="openJob('${esc(j.id)}')">查看</button></td>
+      </tr>`;
+    } catch (err) {
+      return `<tr><td colspan="6" class="bad-text">此行数据异常已跳过：${esc(err.message)}</td></tr>`;
+    }
   }).join("");
 }
 
@@ -972,7 +981,12 @@ function renderFixGuide(j) {
 /* ---------------- 任务详情 ---------------- */
 async function openJob(id) {
   try {
-    state.currentJob = await api("/api/jobs/" + encodeURIComponent(id));
+    const j = await api("/api/jobs/" + encodeURIComponent(id));
+    if (!j || typeof j !== "object" || !j.id) {
+      toast("加载任务失败：任务详情数据异常（可能被代理/插件拦截）", true);
+      return;
+    }
+    state.currentJob = j;
     renderDetail();
     if (state.currentJob.status === "queued" || state.currentJob.status === "running") {
       startDetailPolling();
@@ -1062,7 +1076,7 @@ function renderDetail() {
     <button class="ghost" onclick="toggleLog()">原始日志</button>`;
   box.innerHTML = `
     <div class="card">
-      <h2>${esc(j.event.slice(0, 80))}
+      <h2>${esc((j.event || "").slice(0, 80))}
         <span class="sub" style="font-family:var(--mono)">${esc(j.id)}</span></h2>
       <div class="kv">
         <dt>状态</dt><dd><span class="badge ${j.status}">${STATUS_LABEL[j.status] || j.status}</span>
