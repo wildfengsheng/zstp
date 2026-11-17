@@ -205,3 +205,23 @@ def test_claim_rules_block_no_brace_variables():
     from report_langchain_framework import _claim_rules_block
     tmpl = ChatPromptTemplate.from_template(_claim_rules_block())
     assert tmpl.input_variables == [], f"纪律块含未转义变量: {tmpl.input_variables}"
+
+
+# -- 黄仁勋事件真实回归（2026-11-17：真实新闻被误判 contradicted） -----------------
+
+def test_real_news_domains_whitelisted():
+    """黄仁勋辞职真实报道涉及的媒体必须都在白名单内。"""
+    for url in ["https://www.chinanews.com.cn/cj/2026/11-13/10731235.shtml",
+                "https://www.caixin.com/2026-11-12/102504193.html",
+                "https://m.163.com/dy/article/LBJ2VNPT0512D5FQ.html",
+                "https://m.sohu.com/coo/hsdt/1100875225_120094090",
+                "https://news.sina.cn/2026-11-13/detail-iniypvhp3756780.d.htm",
+                "https://m.gmw.cn/2026-11/13/content_1304585655.htm",
+                "https://www.ithome.com/1/026/457.htm",
+                "https://xueqiu.com/1786904335/416915014"]:
+        assert g.source_tier(url) in ("official", "trusted"), url
+
+
+def test_baike_not_official():
+    """百度百科是 UGC 编辑，绝不能算"官方"（黄仁勋事件中曾把百科词条误当权威信源）。"""
+    assert g.source_tier("https://baike.baidu.com/item/黄仁勋/6343558") != "official"

@@ -64,19 +64,23 @@ TRUSTED_MEDIA_DOMAINS = {
     "reuters.com", "bloomberg.com", "ft.com", "wsj.com", "apnews.com",
     "caixin.com", "yicai.com", "21jingji.com", "stcn.com", "cs.com.cn", "cnstock.com",
     "southcn.com", "thepaper.cn", "cls.cn", "wallstreetcn.com", "guancha.cn",
-    "sina.com.cn", "163.com", "qq.com", "sohu.com", "ifeng.com",
+    "sina.com.cn", "sina.cn", "163.com", "qq.com", "sohu.com", "ifeng.com",
     "eastmoney.com", "10jqka.com.cn", "hexun.com", "jrj.com.cn",
+    "chinanews.com.cn", "gmw.cn", "legaldaily.com.cn", "cns.com.cn", "cctv.cn",
+    "ithome.com", "xueqiu.com", "cailianpress.com", "baijiahao.baidu.com",
     # 国际主流媒体
     "nytimes.com", "washingtonpost.com", "theguardian.com", "bbc.com", "bbc.co.uk",
     "cnn.com", "nbcnews.com", "cnbc.com", "npr.org", "usatoday.com", "politico.com",
     "axios.com", "thehill.com", "scmp.com", "nikkei.com", "ftchinese.com",
+    "cbsnews.com", "abcnews.go.com", "indianexpress.com", "channelnewsasia.com",
     # 国际科技/商业媒体
     "techcrunch.com", "theverge.com", "arstechnica.com", "wired.com", "venturebeat.com",
     "theinformation.com", "businessinsider.com", "fortune.com", "forbes.com",
     "semafor.com", "qz.com", "engadget.com", "zdnet.com", "protocol.com",
+    "tomsguide.com", "kingy.ai", "shattered.io",
     # 国内科技/财经媒体
     "36kr.com", "tmtpost.com", "leiphone.com", "iyiou.com", "geekpark.net",
-    "pedaily.cn", "lieyunwang.com", "huxiu.com", "jiemian.com",
+    "pedaily.cn", "lieyunwang.com", "huxiu.com", "jiemian.com", "mydrivers.com",
 }
 
 # 公司官网/官方发布（企业级"一手来源"，按官方 official 对待）
@@ -90,7 +94,10 @@ CORPORATE_DOMAINS = {
     "deepmind.com", "deepseek.com", "mistral.ai", "x.ai", "perplexity.ai",
     "stability.ai", "runwayml.com", "huggingface.co", "eleuther.ai",
     # 国内科技/互联网
-    "huawei.com", "tencent.com", "baidu.com", "alibaba.com", "alibabagroup.com",
+    # 注：baidu.com 被排除——baike.baidu.com（百度百科，UGC 编辑）不能算"官方"，
+    # 否则百科词条会被误当权威信源（黄仁勋事件中已实际误伤）。百度官方声明走
+    # baijiahao.baidu.com（已在 trusted 媒体层）。
+    "huawei.com", "tencent.com", "alibaba.com", "alibabagroup.com",
     "bytedance.com", "jd.com", "meituan.com", "xiaomi.com", "pinduoduo.com",
     "antgroup.com", "iflytek.com", "sensetime.com", "iask.ai", "qwen.ai",
     "zhipuai.cn", "moonshot.cn", "kimi.com", "minimax.io", "01.ai", "dashscope.aliyun.com",
