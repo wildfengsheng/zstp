@@ -587,3 +587,19 @@ def test_worker_entry_writes_terminal_state():
         runner.run_worker_job = orig
     st = runner._state_get(jid)
     assert st["status"] == runner.OK  # worker 自己写了终态
+
+
+# -- 下载文件名带事件摘要（2026-11-17 用户要求） --------------------------------
+
+def test_artifact_download_filename_has_event_slug():
+    job = _job(event="2026年11月北京市知识产权局发布知识产权保险产品征集通知")
+    runner.job_dir(job["id"]).mkdir(parents=True)
+    runner._write_job(job)
+    runner._state_upsert(job["id"], "ok")
+    (runner.job_dir(job["id"]) / "report.pdf").write_bytes(b"%PDF-1.4 fake")
+    with TestClient(_app()) as client:
+        r = client.get(f"/api/jobs/{job['id']}/artifacts/report.pdf")
+        assert r.status_code == 200
+        from urllib.parse import unquote
+        cd = unquote(r.headers.get("content-disposition", ""))
+        assert "知识产权" in cd and "分析报告" in cd and cd.rstrip('"').rstrip("'").endswith(".pdf")

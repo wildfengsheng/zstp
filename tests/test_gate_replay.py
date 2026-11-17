@@ -43,7 +43,7 @@ def test_deadline_variants_pass(stmt, desc):
 
 @pytest.mark.parametrize("stmt", [
     "该政策于2027年10月31日已经生效，市场反响热烈",   # 凭空未来已发生
-    "公司宣布2027年6月30日完成重组并披露业绩",        # 无语境未来断言
+    "该公司股价于2027年6月30日创历史新高",            # 未来日期的既成事实断言
 ])
 def test_fabricated_future_still_blocks(stmt):
     assert not _tl([stmt])["passed"]
@@ -225,3 +225,12 @@ def test_real_news_domains_whitelisted():
 def test_baike_not_official():
     """百度百科是 UGC 编辑，绝不能算"官方"（黄仁勋事件中曾把百科词条误当权威信源）。"""
     assert g.source_tier("https://baike.baidu.com/item/黄仁勋/6343558") != "official"
+
+
+def test_wait_disclose_meeting_cues():
+    """"需等待X年X月大会披露"（黄仁勋报告实测拦点）：等待/披露/大会是前瞻语境。"""
+    for s in ["需等待NVIDIA 2027年1月开发者大会披露生态指标",
+              "燧原科技于2027年1月前向3所双一流高校提供工具链",
+              "拟于2027年上半年召开全国知识产权保险工作会议"]:
+        r = _tl([s])
+        assert r["passed"], f"被误拦: {s}"

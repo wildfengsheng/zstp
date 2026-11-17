@@ -151,6 +151,14 @@ def job_markdown(job_id: str) -> str:
     raise HTTPException(status_code=404, detail="暂无报告文本")
 
 
+_ARTIFACT_LABELS = {
+    "report.md": "分析报告", "report.docx": "分析报告", "report.pdf": "分析报告",
+    "report.gates.json": "门禁记录", "report.meta.json": "元数据",
+    "report.internal.md": "审核附件", "report.BLOCKED.md": "阻断稿",
+    "report.REJECTED.md": "拒绝稿", "report.review.json": "审核记录",
+}
+
+
 @app.get("/api/jobs/{job_id}/artifacts/{rel:path}")
 def job_artifact(job_id: str, rel: str):
     try:
@@ -158,7 +166,15 @@ def job_artifact(job_id: str, rel: str):
     except FileNotFoundError:
         raise HTTPException(status_code=404, detail="产物不存在")
     media = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
-    return FileResponse(str(path), media_type=media, filename=path.name)
+    # 下载文件名带事件摘要（每个事件的报告具备独立性），不再是粗暴的 report.pdf
+    try:
+        job = runner.get_job(job_id)
+        slug = runner.slugify(job.get("event", ""), limit=30)
+        label = _ARTIFACT_LABELS.get(rel, "附件")
+        filename = f"{slug}_{label}{path.suffix}"
+    except Exception:  # noqa: BLE001 - 取名失败回退原名
+        filename = path.name
+    return FileResponse(str(path), media_type=media, filename=filename)
 
 
 @app.post("/api/jobs/{job_id}/cancel")

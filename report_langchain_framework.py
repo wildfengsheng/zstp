@@ -2748,7 +2748,17 @@ class ReportFramework:
             s = re.sub(r"[\s，。；：、（）()\[\]“”\"'·—\-]", "", s)
             return {s[i:i + 2] for i in range(len(s) - 1)}
         sb, eb = bigrams(statement), bigrams(event_desc)
-        return bool(sb) and len(sb & eb) / len(sb) >= 0.35
+        if not sb or not eb:
+            return False
+        # 声明覆盖率：声明是否基本复述前提（适用于声明≈前提的场景）
+        stmt_cov = len(sb & eb) / len(sb)
+        # 前提覆盖率：前提是否基本被声明包含（适用于声明带合法上下文修饰，
+        # 如前提"黄仁勋辞职"声明"英伟达首席执行官黄仁勋辞职"——多出的机构/职务
+        # 上下文会稀释声明覆盖率到阈值下，但该声明确实是前提复述）
+        premise_cov = len(sb & eb) / len(eb)
+        # 双条件：前提基本被包含，且声明仍以前提为主体（stmt_cov ≥ 0.2 防
+        # "前提+一大段前提外新增指控"被误当前提——那种声明的额外内容需独立核查）
+        return (premise_cov >= 0.6 and stmt_cov >= 0.2) or stmt_cov >= 0.35
 
     def _blocked_claims(self, claims: list[dict], event_desc: str = "",
                         core_confirmed: bool = False,
