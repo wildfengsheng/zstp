@@ -2064,8 +2064,22 @@ def _build_evidence_module_prompt(module: dict) -> str:
     return template
 
 
-def _build_evidence_skeleton_prompt() -> str:
-    """证据模板骨架调用：标题 + 事件信息卡 + 一页执行摘要。"""
+def _build_evidence_skeleton_prompt(confirmed: bool = True) -> str:
+    """证据模板骨架调用：标题 + 事件信息卡 + 一页执行摘要。
+
+    confirmed=False（核心事件未获权威信源确认/仅放宽放行）时，摘要措辞降级：
+    禁止"已确认影响"式断言——实测模型会把编造的宏观数字写成"已确认影响"，
+    与正文"真伪存疑"自相矛盾（2026-11-17 黄仁勋事件用户投诉"第一句就错了"）。
+    """
+    if confirmed:
+        impact_phrase = "已确认影响 2-3 条"
+        impact_rule = ('4. "已确认影响"只能来自【事件描述】与【相关舆情/数据信息】；禁止把与事件无关的宏观背景\n'
+                       "   （流动性、债券到期、美联储、通胀等）写成事件影响，禁止引入这些背景中的数据。")
+    else:
+        impact_phrase = ("可能影响 2-3 条（事件未经权威信源确认，严禁使用\"已确认\"字样，"
+                         "统一用\"可能/或/初步迹象\"等或然表述）")
+        impact_rule = ('4. 事件未经权威信源确认：影响一律写"可能影响"，严禁"已确认/确认/属实"等断言；'
+                       "禁止把与事件无关的宏观背景写成事件影响。")
     template = """你是一位资深的产业经济分析师。请为一份"事实—影响—商机"证据报告拟定标题、事件信息卡和一页执行摘要。
 
 要求输出严格合法的 JSON，不要 Markdown 代码块标记，不要解释文字：
@@ -2073,17 +2087,18 @@ def _build_evidence_skeleton_prompt() -> str:
 {{
   "title": "报告标题（事件简称 + 年份）",
   "event": {{"name": "事件名称", "type": "事件类型", "time": "发生时间（YYYY-MM-DD 或原表述）", "location": "发生地点"}},
-  "executive_summary": "一页执行摘要（300字内）：事件一句话 + 已确认影响 2-3 条 + 可能值得关注的商机 1-2 条（用可能/有望/值得关注/尚待验证等或然表述，禁止绝对化断言）+ 最大不确定性 1 条。只引用前提与已核实数字，禁止新增数字，禁止出现引用编号 [n]，禁止免责声明句。"
+  "executive_summary": "一页执行摘要（300字内）：事件一句话 + __IMPACT_PHRASE__ + 可能值得关注的商机 1-2 条（用可能/有望/值得关注/尚待验证等或然表述，禁止绝对化断言）+ 最大不确定性 1 条。只引用前提与已核实数字，禁止新增数字，禁止出现引用编号 [n]，禁止免责声明句。"
 }}
 
 【执行摘要纪律】
 1. 必须引用【事件描述】中明确给出的核心数字，不得回避；禁止新增前提以外的数字。
 1a. **时间锚点**：event.time 与摘要中的事件发生时间必须使用【事件描述】中的原始日期，
    禁止写成其他年份（检索到往年同类新闻时尤其注意）。
+1b. **事件一句话纪律**：必须与【事件描述】的事实与日期严格一致，不得改动日期、
+   不得把传闻写成既成事实；事件未经权威确认时该句也用或然语气（"据报道/传闻称"）。
 2. 商机与不确定性均为推演，必须用或然表述，禁止"最值得跟进的是…"这类绝对断言。
 3. 摘要中不得出现 [1][2] 引用编号，不得出现免责声明句。
-4. "已确认影响"只能来自【事件描述】与【相关舆情/数据信息】；禁止把与事件无关的宏观背景
-   （流动性、债券到期、美联储、通胀等）写成事件影响，禁止引入这些背景中的数据。
+__IMPACT_RULE__
 
 【事件描述】
 {event_desc}
@@ -2091,7 +2106,7 @@ def _build_evidence_skeleton_prompt() -> str:
 【相关舆情/数据信息】
 {news_text}
 """
-    return template
+    return template.replace("__IMPACT_PHRASE__", impact_phrase).replace("__IMPACT_RULE__", impact_rule)
 
 
 def _build_skeleton_prompt(profile: EventProfile) -> str:
@@ -2432,9 +2447,10 @@ class ReportFramework:
     # -- 证据模板逐段并行（map-reduce） ------------------------------------
 
     def _generate_evidence_skeleton(self, event_desc: str,
-                                    news_items: list[str]) -> SkeletonOutput:
+                                    news_items: list[str],
+                                    confirmed: bool = True) -> SkeletonOutput:
         """证据模板骨架调用：标题 + 事件信息卡 + 一页执行摘要。"""
-        chain = self._build_chain(_build_evidence_skeleton_prompt(), SkeletonOutput,
+        chain = self._build_chain(_build_evidence_skeleton_prompt(confirmed), SkeletonOutput,
                                   temperature=0.2, max_tokens=1200, num_predict=1500)
         return _invoke_with_retry(chain, {
             "event_desc": event_desc,
@@ -4058,7 +4074,8 @@ class ReportFramework:
 
         if per_module:
             modules = [dict(m) for m in EVIDENCE_MODULES]
-            skeleton = self._generate_evidence_skeleton(event_desc, news_items)
+            skeleton = self._generate_evidence_skeleton(
+                event_desc, news_items, confirmed=_cv_confirmed(core_verification))
             try:
                 profile = self.profile_event(event_desc, news_items)
             except Exception as e:  # noqa: BLE001 - 画像失败只损失维度权重提示
@@ -4108,6 +4125,12 @@ class ReportFramework:
         else:
             # 单次大调用回退路径（--single-call）
             template = EVIDENCE_PROMPT.replace("{claim_rules}", _claim_rules_block())
+            if not _cv_confirmed(core_verification):
+                # 未经权威确认时摘要措辞降级（与骨架路径同判据）
+                template = template.replace(
+                    "事件一句话 + 已确认影响 2-3 条",
+                    "事件一句话（沿用前提表述，禁改动日期） + 可能影响 2-3 条"
+                    "（事件未经权威信源确认，严禁\"已确认\"字样，统一或然表述）")
             while True:
                 chain = self._build_chain(template, EventReport, temperature=0.2,
                                           max_tokens=6000, num_predict=6000)

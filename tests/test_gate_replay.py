@@ -241,7 +241,23 @@ def test_wait_disclose_meeting_cues():
 # 让"于2026年11月17日宣布辞职"（实际 11-12）与"问询量单日上升47%"（纯编造）
 # 两句全部通过"数字须来自前提"校验进入首屏摘要。
 
+def test_evidence_skeleton_prompt_unconfirmed_wording():
+    """未经权威确认时骨架 prompt 措辞降级：禁"已确认影响"，改或然表述（防摘要过度断言）。"""
+    from langchain_core.prompts import ChatPromptTemplate
+    from report_langchain_framework import _build_evidence_skeleton_prompt
+    tpl = _build_evidence_skeleton_prompt(confirmed=False)
+    assert "已确认影响 2-3 条" not in tpl
+    assert "未经权威信源确认" in tpl
+    assert "事件一句话" in tpl and "或然" in tpl
+    tmpl = ChatPromptTemplate.from_template(tpl)
+    assert set(tmpl.input_variables) <= {"event_desc", "news_text"}
+    tmpl.format(event_desc="x", news_text="y")
+    ok_tpl = _build_evidence_skeleton_prompt(confirmed=True)
+    assert "已确认影响 2-3 条" in ok_tpl
+
+
 def test_summary_scrub_ignores_page_excerpt_haystack():
+    """整页 page_excerpt 是数字干草堆：页面偶然出现的 17/47 不得让编造数字句蒙混过关。"""
     from report_langchain_framework import ReportFramework
     data = {"executive_summary":
             "英伟达CEO黄仁勋于2026年11月17日宣布辞职。已确认影响包括：供应链信心短期承压；"
