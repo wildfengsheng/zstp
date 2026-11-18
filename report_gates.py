@@ -381,11 +381,11 @@ def purge_blocked_claims(data: dict, blocked_ids: set[str]) -> tuple[dict, list[
 # 各道门禁
 # ---------------------------------------------------------------------------
 
-def evaluate_core_event(verification: dict, *, allow_unverified: bool = False) -> dict:
-    """核心事件真实性闸门：1 个官方来源，或 2 个独立权威来源，才放行。"""
-    status = (verification or {}).get("status", "not_found")
-    sources = (verification or {}).get("authoritative_sources") or []
-    # 只有同时给出可访问 URL 与原文摘录的来源才计入"有效权威信源"
+def _confirmed_bar(sources: list) -> tuple[set, set]:
+    """按确认标准统计来源域名，返回 (权威域名集合, 官方域名集合)。
+
+    只有同时给出可访问 URL 与原文摘录（≥8字）的来源才计入"有效权威信源"。
+    """
     usable = [s for s in sources
               if str(s.get("url", "")).lower().startswith(("http://", "https://"))
               and len(str(s.get("quote", "")).strip()) >= 8]
@@ -400,6 +400,27 @@ def evaluate_core_event(verification: dict, *, allow_unverified: bool = False) -
             domains.add(d)
         elif _match(d, TRUSTED_MEDIA_DOMAINS) or s.get("tier") in ("trusted", "official"):
             domains.add(d)
+    return domains, official_domains
+
+
+def meets_confirmed_bar(verification: dict) -> bool:
+    """confirmed 的硬标准：status=confirmed 且（≥1 个官方来源 或 ≥2 个独立权威来源）。
+
+    模型可能自报 confirmed 但信源数量不达标（如仅 1 个权威媒体）——下游一律以
+    本函数为准，防止把未证实事件当已确认处理（出版分级/前提声明提升）。
+    """
+    if (verification or {}).get("status", "not_found") != "confirmed":
+        return False
+    sources = (verification or {}).get("authoritative_sources") or []
+    domains, official_domains = _confirmed_bar(sources)
+    return len(official_domains) >= 1 or len(domains) >= 2
+
+
+def evaluate_core_event(verification: dict, *, allow_unverified: bool = False) -> dict:
+    """核心事件真实性闸门：1 个官方来源，或 2 个独立权威来源，才放行。"""
+    status = (verification or {}).get("status", "not_found")
+    sources = (verification or {}).get("authoritative_sources") or []
+    domains, official_domains = _confirmed_bar(sources)
     note = (verification or {}).get("note", "")
     confirmed = status == "confirmed" and (len(official_domains) >= 1 or len(domains) >= 2)
     detail_sources = "、".join(sorted(domains)) or "无"
@@ -1251,7 +1272,11 @@ def run_gates(*, claims: list[dict], sections: list[dict], summary: str = "",
 
     passed = not blockers
     core_status = (core_verification or {}).get("status")
-    core_unconfirmed = core_verification is not None and core_status != "confirmed"
+    # 以确认硬标准（1 官方或 2 独立权威）为准，而非模型自报的 status 字符串——
+    # 模型可能报 confirmed 但信源不达标，此时必须按未确认走内部稿/非权威信源版分级。
+    core_confirmed = (core_verification is None
+                      or meets_confirmed_bar(core_verification))
+    core_unconfirmed = core_verification is not None and not core_confirmed
     if not passed:
         publication_status = "发布阻断"
     elif core_unconfirmed and core_status != "contradicted":

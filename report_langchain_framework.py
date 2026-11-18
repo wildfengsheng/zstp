@@ -887,6 +887,19 @@ def _news_text(news_items: list[str], fallback: str = "（未提供额外舆情�
     return "\n".join(f"- {n}" for n in news_items) if news_items else fallback
 
 
+def _cv_confirmed(core_verification: dict | None) -> bool:
+    """核心事件是否达确认硬标准（1 官方或 2 独立权威信源）。
+
+    以 report_gates.meets_confirmed_bar 为准而非裸 status 字符串——模型可能自报
+    confirmed 但信源不达标（verify_core_event 已 fail-closed 降级，此处再兜底）。
+    """
+    try:
+        from report_gates import meets_confirmed_bar
+        return meets_confirmed_bar(core_verification or {})
+    except Exception:  # noqa: BLE001 - 门禁模块不可用时退回字符串判断
+        return (core_verification or {}).get("status") == "confirmed"
+
+
 # ---------------------------------------------------------------------------
 # 原子模块注册表 + 动态组装
 # ---------------------------------------------------------------------------
@@ -2649,6 +2662,19 @@ class ReportFramework:
                         or "摘录" in src_note or "白名单" in src_note:
                     logger.info("外部核心信源：%s", src_note)
             cv = CoreVerification(**merged)
+        # fail-closed：模型自报 confirmed 但未达确认硬标准（1 官方或 2 独立权威）时
+        # 一律降级为未确认——否则下游出版分级会把"非权威信源版"漏标成普通内部稿，
+        # 前提声明提升也会把未证实事件绑定成高可信（2026-11-17 黄仁勋事件实测）。
+        try:
+            from report_gates import meets_confirmed_bar as _mcb
+            if cv.status == "confirmed" and not _mcb(cv.model_dump()):
+                cv.status = "not_found"
+                cv.note = "；".join(x for x in [
+                    str(cv.note).strip(),
+                    "模型判定 confirmed 但未达确认标准（1 官方或 2 独立权威信源），已按未确认处理",
+                ] if x)
+        except Exception:  # noqa: BLE001 - 标准化失败不阻断核验主流程
+            pass
         # 记录程序检索回传证据（发布门禁放宽判定用：非权威但有真实相关来源）
         try:
             from report_gates import url_domain as _ud
@@ -3019,6 +3045,8 @@ class ReportFramework:
 
         摘要不参与引用闭环门禁（按设计不带 [n]），门禁管不到这里；此处在导出前
         确定性删除含"前提中找不到的数字"的摘要句，防止无源数据进入首屏。
+        注意：前提只收事件描述/舆情/核心信源**摘录**——整页 page_excerpt 是数字
+        干草堆（页面上偶然出现的 17/47 会让编造数字句蒙混过关，2026-11-17 实测）。
         """
         summary = data.get("executive_summary") or ""
         if not summary:
@@ -4024,7 +4052,7 @@ class ReportFramework:
         per_module=True（默认）：骨架 + 9 章节逐段并行（map-reduce），核查回炉只重写被点名的段；
         per_module=False：单次大调用生成整份（--single-call 回退路径）。
         """
-        core_confirmed = (core_verification or {}).get("status") == "confirmed"
+        core_confirmed = _cv_confirmed(core_verification)
         fact_blocked: list[dict] = []
         rounds = 0
 
@@ -4116,7 +4144,7 @@ class ReportFramework:
         data = self._scrub_unverified_urls(data)
         premise_texts = [event_desc] + list(news_items or [])
         for _src in (core_verification or {}).get("authoritative_sources") or []:
-            premise_texts += [str(_src.get("quote", "")), str(_src.get("page_excerpt", ""))]
+            premise_texts.append(str(_src.get("quote", "")))
         data = self._scrub_summary_numbers(data, premise_texts)
         data = self._renumber_claims(data)
         data = self._strip_unsourced_assumption_numbers(data)
@@ -4295,7 +4323,7 @@ class ReportFramework:
                 event_desc=event_desc, news_items=news_items, profile=profile,
                 modules=modules, module_outputs=module_outputs, report=report,
                 charts=charts, assemble_kwargs=assemble_kwargs,
-                core_confirmed=(core_verification or {}).get("status") == "confirmed")
+                core_confirmed=_cv_confirmed(core_verification))
             run_meta["factcheck_rounds"] = rounds
             run_meta["purged_claims"] = len(fact_blocked)
             # 回炉后重建派生字段（postprocess 需要处理新声明）
@@ -4315,7 +4343,7 @@ class ReportFramework:
         data = self._scrub_unverified_urls(data)
         premise_texts = [event_desc] + list(news_items or [])
         for _src in (core_verification or {}).get("authoritative_sources") or []:
-            premise_texts += [str(_src.get("quote", "")), str(_src.get("page_excerpt", ""))]
+            premise_texts.append(str(_src.get("quote", "")))
         data = self._scrub_summary_numbers(data, premise_texts)
         data = self._renumber_claims(data)
         data = self._strip_unsourced_table_numbers(data)
@@ -4404,7 +4432,7 @@ class ReportFramework:
             data["claims"] = self._apply_fact_check(data.get("claims", []), fc)
             blocked = self._blocked_claims(
                 data["claims"], event_desc,
-                (core_verification or {}).get("status") == "confirmed", news_items)
+                _cv_confirmed(core_verification), news_items)
             if not blocked:
                 break
             logger.warning("企业利好报告核查阻断 %d 条声明（第 %d 轮）", len(blocked), rounds)
@@ -4424,7 +4452,7 @@ class ReportFramework:
         data = self._scrub_unverified_urls(data)
         premise_texts = [event_desc] + list(news_items or [])
         for _src in (core_verification or {}).get("authoritative_sources") or []:
-            premise_texts += [str(_src.get("quote", "")), str(_src.get("page_excerpt", ""))]
+            premise_texts.append(str(_src.get("quote", "")))
         data = self._scrub_summary_numbers(data, premise_texts)
         data = self._renumber_claims(data)
         if meta:

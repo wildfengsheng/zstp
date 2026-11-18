@@ -215,7 +215,7 @@ def _build_event_graph(fw: ReportFramework):
             claims = data.get("claims", [])
             fc = fw.fact_check(claims, state["event_desc"], state["news_items"])
             data["claims"] = fw._apply_fact_check(claims, fc)
-            core_confirmed = (state.get("core_verification") or {}).get("status") == "confirmed"
+            core_confirmed = fw._cv_confirmed(state.get("core_verification"))
             blocked = fw._blocked_claims(data["claims"], state["event_desc"], core_confirmed,
                                          state.get("news_items"))
             if blocked and state.get("rewrite_rounds", 0) < MAX_REWRITE_ROUNDS:

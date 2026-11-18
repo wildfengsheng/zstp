@@ -234,3 +234,96 @@ def test_wait_disclose_meeting_cues():
               "拟于2027年上半年召开全国知识产权保险工作会议"]:
         r = _tl([s])
         assert r["passed"], f"被误拦: {s}"
+
+
+# -- 执行摘要编造数字/日期（2026-11-17 用户实测："第一句就错了"） ---------------
+# 实测现场：整页 page_excerpt 是数字干草堆——法治网页面里偶然出现 "17"/"47"，
+# 让"于2026年11月17日宣布辞职"（实际 11-12）与"问询量单日上升47%"（纯编造）
+# 两句全部通过"数字须来自前提"校验进入首屏摘要。
+
+def test_summary_scrub_ignores_page_excerpt_haystack():
+    from report_langchain_framework import ReportFramework
+    data = {"executive_summary":
+            "英伟达CEO黄仁勋于2026年11月17日宣布辞职。已确认影响包括：供应链信心短期承压；"
+            "公开问询量单日上升47%；多家AIGC企业推迟模型升级路线图。",
+            "sections": [], "claims": []}
+    # 信源摘录不含这些数字，但整页摘录（干草堆）含 17 与 47——旧逻辑会被蒙混
+    cv = {"authoritative_sources": [{
+        "name": "法治网", "url": "http://www.legaldaily.com.cn/Company/content/2026-11/13/x.html",
+        "quote": "黄仁勋辞职 英伟达承压",
+        "page_excerpt": "页面导航第17栏 广告编号47 与本事件无关的其他数字"}]}
+    premise_texts = ["黄仁勋辞职"]
+    for s in cv["authoritative_sources"]:
+        premise_texts.append(str(s.get("quote", "")))  # 与管线同构：只收摘录
+    out = ReportFramework._scrub_summary_numbers(data, premise_texts)
+    assert "47%" not in out["executive_summary"]
+    assert "11月17日" not in out["executive_summary"]
+    assert "供应链信心短期承压" in out["executive_summary"]
+
+
+def test_summary_scrub_keeps_quote_sourced_numbers():
+    """信源摘录明确给出的数字必须允许出现在摘要（不能把确认事实也删掉）。"""
+    from report_langchain_framework import ReportFramework
+    data = {"executive_summary": "官方通知扶持资金规模为5亿元，企业可申请。",
+            "sections": [], "claims": []}
+    premise = ["某事件", "通知明确扶持资金规模为5亿元"]
+    out = ReportFramework._scrub_summary_numbers(data, premise)
+    assert "5亿元" in out["executive_summary"]
+
+
+# -- 模型自报 confirmed 但未达确认标准（同一实测：1 个权威媒体被当 fully confirmed） --
+
+def test_meets_confirmed_bar():
+    one_trusted = {"status": "confirmed",
+                   "authoritative_sources": [
+                       {"url": "http://www.legaldaily.com.cn/a/2026-11/13/x.html",
+                        "quote": "黄仁勋辞职 英伟达承压，详细报道如下"}]}
+    assert not g.meets_confirmed_bar(one_trusted)
+    two_trusted = {"status": "confirmed", "authoritative_sources": [
+        {"url": "http://www.legaldaily.com.cn/a/x.html", "quote": "x" * 12},
+        {"url": "https://www.caixin.com/2026-11-12/1.html", "quote": "y" * 12}]}
+    assert g.meets_confirmed_bar(two_trusted)
+    one_official = {"status": "confirmed", "authoritative_sources": [
+        {"url": "https://www.beijing.gov.cn/zhengce/202611/t1.html", "quote": "z" * 12}]}
+    assert g.meets_confirmed_bar(one_official)
+    no_quote = {"status": "confirmed", "authoritative_sources": [
+        {"url": "https://www.caixin.com/1.html", "quote": ""}]}
+    assert not g.meets_confirmed_bar(no_quote)
+
+
+def test_confirmed_below_bar_gets_relaxed_publication():
+    """status=confirmed 但信源不达标：门禁按放宽放行时，出版分级必须标非权威信源版
+    （而非按 confirmed 漏标成普通内部草稿——2026-11-17 实测漏标）。"""
+    cv = {"status": "confirmed",
+          "authoritative_sources": [
+              {"url": "http://www.legaldaily.com.cn/a/2026-11/13/x.html",
+               "quote": "黄仁勋辞职 英伟达承压，详细报道如下"}],
+          "tool_evidence": {"count": 10,
+                            "domains": ["legaldaily.com.cn", "m.163.com", "m.gmw.cn"]}}
+    gates = g.run_gates(claims=[], sections=[], core_verification=cv, event_desc="x")
+    assert gates["passed"]
+    assert gates["publication_status"] == "内部稿·非权威信源版（禁止对外发布）"
+
+
+def test_verify_core_event_downgrades_unearned_confirmed(monkeypatch):
+    """verify_core_event 对未达标的自报 confirmed 做 fail-closed 降级为 not_found。"""
+    from report_langchain_framework import CoreVerification, ReportFramework
+
+    fw = ReportFramework.__new__(ReportFramework)
+    fw.api_key, fw.base_url, fw.model, fw.timeout = "test", "", "test", 30.0
+    unearned = CoreVerification(
+        status="confirmed", note="模型判定",
+        authoritative_sources=[{"name": "法治网", "url": "http://www.legaldaily.com.cn/a/x.html",
+                                "quote": "黄仁勋辞职 英伟达承压，详细报道如下"}])
+    monkeypatch.setattr("report_langchain_framework._invoke_with_retry",
+                        lambda chain, inputs: unearned)
+    monkeypatch.setattr("report_langchain_framework.search_sources",
+                        lambda *a, **k: {"ok": True, "query": "x", "results": [
+                            {"url": "http://www.legaldaily.com.cn/a/x.html"},
+                            {"url": "https://m.163.com/a/1.html"},
+                            {"url": "https://m.gmw.cn/a/2.html"}]})
+    monkeypatch.setattr("report_langchain_framework.format_sources_block",
+                        lambda results, **k: "")
+    cv = fw.verify_core_event("某事件", [])
+    assert cv.status == "not_found"
+    assert "未达确认标准" in str(cv.note)
