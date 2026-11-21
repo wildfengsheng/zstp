@@ -323,6 +323,27 @@ def test_summary_far_deadline_date_untouched():
     assert "2027年6月30日" in out["executive_summary"]
 
 
+def _quote_only_cv():
+    """真实 E2E 形态（2026-11-21）：quote 只有"11月12日"月日、page_excerpt 无满月日期。"""
+    return {"status": "confirmed", "authoritative_sources": [
+        {"name": "中国新闻网", "url": "https://www.chinanews.com.cn/cj/2026/11-13/x.html",
+         "quote": "英伟达公司12日宣布，黄仁勋已辞去英伟达总裁、首席执行官(CEO)及董事会成员职务"},
+        {"name": "法治网", "url": "http://www.legaldaily.com.cn/Company/content/2026-11/13/x.html",
+         "quote": "英伟达11月12日发布声明称，黄仁勋已辞去总裁、首席执行官及董事会成员职务，即刻生效"}]}
+
+
+def test_summary_date_conflict_quote_only_partial_dates():
+    """信源只有月日级日期时也必须改写（ref_year 用摘要自身年份补全）。"""
+    from report_langchain_framework import ReportFramework
+    data = {"executive_summary":
+            "英伟达CEO黄仁勋于2026年11月17日宣布辞职。影响待观察。",
+            "sections": [], "claims": []}
+    premise = ["英伟达CEO黄仁勋于2026年11月17日宣布辞职"]
+    out = ReportFramework._scrub_summary_dates(data, premise, _quote_only_cv())
+    assert "11月17日" not in out["executive_summary"]
+    assert "11月12日（核验信源日期）" in out["executive_summary"]
+
+
 def test_premise_promotion_date_conflict_not_bound():
     """前提声明日期与信源冲突时不得绑定信源提级（防'高可信+链接是另一天'假溯源）。"""
     from report_langchain_framework import ReportFramework

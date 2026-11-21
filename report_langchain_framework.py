@@ -3105,12 +3105,14 @@ class ReportFramework:
     _PARTIAL_MD_RE = re.compile(r"(?<!\d)(\d{1,2})\s*月\s*(\d{1,2})\s*[日号](?!\d)")
 
     @classmethod
-    def _verified_date_index(cls, sources) -> tuple[set, set]:
+    def _verified_date_index(cls, sources, ref_year: int | None = None) -> tuple[set, set]:
         """从核验信源提取日期索引：(完整日期集合, 月日部分日期集合)。
 
         部分日期（"11月12日发布声明"）缺年份——新闻引文常态；年份从同源满月日期
-        唯一出现时推断补全。月日集合用于宽松命中（防"quote 只有月日、模型却写
-        完整日期"被误判冲突），完整集合是改写/冲突判定的基准。
+        唯一出现时推断补全。信源连满月日期都没有时（实测：quote 只有"11月12日"
+        且 page_excerpt 为空），用调用方给出的参考年份（声明/摘要自身年份）补全。
+        月日集合用于宽松命中（防"quote 只有月日、模型却写完整日期"被误判冲突），
+        完整集合是改写/冲突判定的基准。
         """
         full: set = set()
         partial: set = set()
@@ -3122,15 +3124,19 @@ class ReportFramework:
                     mo, d = int(m.group(1)), int(m.group(2))
                     if 1 <= mo <= 12 and 1 <= d <= 31:
                         partial.add((mo, d))
+        import datetime as _dt
         years = {v.year for v in full}
         if len(years) == 1:
-            import datetime as _dt
             y = years.pop()
-            for mo, d in list(partial):
-                try:
-                    full.add(_dt.date(y, mo, d))
-                except ValueError:
-                    continue
+        elif not full and ref_year:
+            y = ref_year
+        else:
+            return full, partial
+        for mo, d in list(partial):
+            try:
+                full.add(_dt.date(y, mo, d))
+            except ValueError:
+                continue
         return full, partial
 
     @staticmethod
@@ -3148,18 +3154,20 @@ class ReportFramework:
         summary = data.get("executive_summary") or ""
         if not summary:
             return data
-        verified, partial_md = ReportFramework._verified_date_index(
-            (core_verification or {}).get("authoritative_sources"))
-        if not verified:
-            return data
-        sdates = ReportFramework._full_dates(summary)
-        sdates = {d for d in sdates
-                  if (d.month, d.day) not in partial_md}  # 月日命中即视为有信源支撑
-        if not sdates or (sdates & verified):
-            return data
+        sdates_all = ReportFramework._full_dates(summary)
         premise_dates: set = set()
         for t in premise_texts or []:
             premise_dates |= ReportFramework._full_dates(str(t))
+        ref_years = {d.year for d in sdates_all} or {d.year for d in premise_dates}
+        verified, partial_md = ReportFramework._verified_date_index(
+            (core_verification or {}).get("authoritative_sources"),
+            ref_year=max(ref_years) if len(ref_years) == 1 else None)
+        if not verified:
+            return data
+        sdates = {d for d in sdates_all
+                  if (d.month, d.day) not in partial_md}  # 月日命中即视为有信源支撑
+        if not sdates or (sdates & verified):
+            return data
         conflict = {d for d in sdates
                     if d not in verified and d in premise_dates
                     and any(abs((d - v).days) <= 10 for v in verified)}
@@ -4020,9 +4028,11 @@ class ReportFramework:
             # 日期冲突守门：声明中的完整日期与全部核验信源日期都不同、但落在
             # ±10 天事件窗口内（前提日期笔误级冲突，如前提 11-17 vs 信源 11-12）时
             # 不得绑定信源提级——否则"高可信 + 链接写的却是另一天"构成假溯源。
-            claim_dates = {d for d in self._full_dates(str(c.get("statement", "")))}
-            verified_dates, partial_md = self._verified_date_index(sources)
-            claim_dates = {d for d in claim_dates
+            claim_dates_raw = self._full_dates(str(c.get("statement", "")))
+            ref_years = {d.year for d in claim_dates_raw}
+            verified_dates, partial_md = self._verified_date_index(
+                sources, ref_year=max(ref_years) if len(ref_years) == 1 else None)
+            claim_dates = {d for d in claim_dates_raw
                            if (d.month, d.day) not in partial_md}  # 月日命中即视为有支撑
             if (claim_dates and verified_dates and not (claim_dates & verified_dates)
                     and any(d in self._full_dates(premise)
