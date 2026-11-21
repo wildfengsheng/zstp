@@ -3108,6 +3108,9 @@ class ReportFramework:
     def _verified_date_index(cls, sources, ref_year: int | None = None) -> tuple[set, set]:
         """从核验信源提取日期索引：(完整日期集合, 月日部分日期集合)。
 
+        只取 quote（逐字核对过的摘录）——page_excerpt 是整页抓取，含"相关新闻
+        11月17日…"式导航 haystack，会把前提错误日期误判为"有信源支撑"（与
+        _scrub_summary_numbers 排除 page_excerpt 同根因）。
         部分日期（"11月12日发布声明"）缺年份——新闻引文常态；年份从同源满月日期
         唯一出现时推断补全。信源连满月日期都没有时（实测：quote 只有"11月12日"
         且 page_excerpt 为空），用调用方给出的参考年份（声明/摘要自身年份）补全。
@@ -3117,13 +3120,12 @@ class ReportFramework:
         full: set = set()
         partial: set = set()
         for s in sources or []:
-            for key in ("quote", "page_excerpt"):
-                t = str(s.get(key) or "")
-                full |= cls._full_dates(t)
-                for m in cls._PARTIAL_MD_RE.finditer(t):
-                    mo, d = int(m.group(1)), int(m.group(2))
-                    if 1 <= mo <= 12 and 1 <= d <= 31:
-                        partial.add((mo, d))
+            t = str(s.get("quote") or "")
+            full |= cls._full_dates(t)
+            for m in cls._PARTIAL_MD_RE.finditer(t):
+                mo, d = int(m.group(1)), int(m.group(2))
+                if 1 <= mo <= 12 and 1 <= d <= 31:
+                    partial.add((mo, d))
         import datetime as _dt
         years = {v.year for v in full}
         if len(years) == 1:

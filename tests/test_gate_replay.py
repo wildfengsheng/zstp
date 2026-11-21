@@ -344,6 +344,23 @@ def test_summary_date_conflict_quote_only_partial_dates():
     assert "11月12日（核验信源日期）" in out["executive_summary"]
 
 
+def test_summary_date_page_excerpt_haystack_ignored():
+    """page_excerpt 整页抓取含"相关新闻11月17日"导航 haystack——日期索引只认 quote，
+    否则前提错误日期会被 haystack 误判为"有信源支撑"而不改写（2026-11-21 E2E 实伤）。"""
+    from report_langchain_framework import ReportFramework
+    cv = {"status": "confirmed", "authoritative_sources": [
+        {"name": "中国新闻网", "url": "https://www.chinanews.com.cn/cj/2026/11-13/x.html",
+         "quote": "英伟达公司11月12日宣布，黄仁勋已辞去首席执行官职务",
+         "page_excerpt": "相关新闻：英伟达股价波动 2026年11月17日 其他报道"}]}
+    data = {"executive_summary":
+            "英伟达CEO黄仁勋于2026年11月17日宣布辞职。影响待观察。",
+            "sections": [], "claims": []}
+    premise = ["英伟达CEO黄仁勋于2026年11月17日宣布辞职"]
+    out = ReportFramework._scrub_summary_dates(data, premise, cv)
+    assert "11月17日" not in out["executive_summary"]
+    assert "（核验信源日期）" in out["executive_summary"]
+
+
 def test_premise_promotion_date_conflict_not_bound():
     """前提声明日期与信源冲突时不得绑定信源提级（防'高可信+链接是另一天'假溯源）。"""
     from report_langchain_framework import ReportFramework
