@@ -4029,22 +4029,39 @@ class ReportFramework:
                 continue
             # 日期冲突守门：声明中的完整日期与全部核验信源日期都不同、但落在
             # ±10 天事件窗口内（前提日期笔误级冲突，如前提 11-17 vs 信源 11-12）时
-            # 不得绑定信源提级——否则"高可信 + 链接写的却是另一天"构成假溯源。
+            # 按最早信源日期改写声明（与执行摘要改写同一纪律）——既不"高可信+链接
+            # 是另一天"假溯源，也不留错误日期让引用分层门禁连锁阻断。
             claim_dates_raw = self._full_dates(str(c.get("statement", "")))
             ref_years = {d.year for d in claim_dates_raw}
             verified_dates, partial_md = self._verified_date_index(
                 sources, ref_year=max(ref_years) if len(ref_years) == 1 else None)
             claim_dates = {d for d in claim_dates_raw
                            if (d.month, d.day) not in partial_md}  # 月日命中即视为有支撑
-            if (claim_dates and verified_dates and not (claim_dates & verified_dates)
-                    and any(d in self._full_dates(premise)
-                            and any(abs((d - v).days) <= 10 for v in verified_dates)
-                            for d in claim_dates)):
+            conflict_dates = {d for d in claim_dates
+                              if d in self._full_dates(premise)
+                              and any(abs((d - v).days) <= 10 for v in verified_dates)}
+            if claim_dates and verified_dates and not (claim_dates & verified_dates) \
+                    and conflict_dates:
+                import datetime as _dt
+                repl_v = min(verified_dates)
+                repl = f"{repl_v.year}年{repl_v.month}月{repl_v.day}日"
+
+                def _sub(m, _conflict=conflict_dates, _repl=repl):
+                    try:
+                        y = int(m.group(1) or m.group(4))
+                        mo = int(m.group(2) or m.group(5))
+                        d = int(m.group(3) or m.group(6))
+                        cur = _dt.date(y, mo, d)
+                    except ValueError:
+                        return m.group(0)
+                    return _repl if cur in _conflict else m.group(0)
+                new_stmt = self._FULL_DATE_RE.sub(_sub, str(c.get("statement", "")))
+                if new_stmt != str(c.get("statement", "")):
+                    c["statement"] = new_stmt
                 c["note"] = ((c.get("note") + "；") if c.get("note") else "") + \
-                    "前提日期与核验信源不一致，未绑定信源"
-                logger.info("前提声明日期与核验信源冲突，不提级：%s",
+                    "前提日期与核验信源不一致，已按信源日期改写"
+                logger.info("前提声明日期与核验信源冲突，已按信源改写：%s",
                             str(c.get("statement", ""))[:40])
-                continue
             # 只绑定原文覆盖该声明实质数字的信源（年份/"9月6日"这类时间修饰不计，
             # 权威快讯常省略年份）；数字仅来自给定前提、无任何权威原文覆盖时
             # 不得强行绑定（会造成"高可信 + 链接不支持"的假溯源）。
@@ -4064,7 +4081,8 @@ class ReportFramework:
             if (has_url and has_quote and c_url_norm in verified_urls
                     and core_nums <= _core_numbers(str(c.get("quote", "")))):
                 c["confidence"] = "高"
-                c["note"] = f"核心事件已由权威信源核验确认（{c.get('source_title') or c.get('source') or '官方'}）"
+                _note = f"核心事件已由权威信源核验确认（{c.get('source_title') or c.get('source') or '官方'}）"
+                c["note"] = (str(c.get("note")) + "；" + _note) if c.get("note") else _note
                 c.pop("fact_verdict", None)
                 c.pop("fact_quote_supports", None)
                 c.pop("fact_note", None)
@@ -4082,7 +4100,8 @@ class ReportFramework:
                 if page:
                     src_quote = _quote_window(page, core_nums)
             c["quote"] = src_quote
-            c["note"] = f"核心事件已由权威信源核验确认（{src.get('name', '')}）"
+            _note = f"核心事件已由权威信源核验确认（{src.get('name', '')}）"
+            c["note"] = (str(c.get("note")) + "；" + _note) if c.get("note") else _note
             c.pop("fact_verdict", None)
             c.pop("fact_quote_supports", None)
             c.pop("fact_note", None)

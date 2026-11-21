@@ -361,16 +361,19 @@ def test_summary_date_page_excerpt_haystack_ignored():
     assert "（核验信源日期）" in out["executive_summary"]
 
 
-def test_premise_promotion_date_conflict_not_bound():
-    """前提声明日期与信源冲突时不得绑定信源提级（防'高可信+链接是另一天'假溯源）。"""
+def test_premise_promotion_date_conflict_rewritten_and_bound():
+    """前提声明日期与信源冲突时按信源日期改写后继续正常绑定（防假溯源，也不留
+    错误日期让引用分层门禁连锁阻断——只标不提级曾致 gate_blocked 实伤）。"""
     from report_langchain_framework import ReportFramework
     fw = ReportFramework.__new__(ReportFramework)
     claims = [{"id": "1", "statement": "英伟达CEO黄仁勋于2026年11月17日宣布辞职",
                "confidence": "中", "url": "", "quote": "", "source": ""}]
     out = fw._promote_premise_claims(
         claims, _conflict_cv(), "英伟达CEO黄仁勋于2026年11月17日宣布辞职", [])
-    assert out[0]["confidence"] == "中" and out[0]["url"] == ""
-    assert "未绑定信源" in str(out[0].get("note"))
+    assert "11月17日" not in out[0]["statement"]
+    assert "2026年11月12日" in out[0]["statement"]
+    assert "已按信源日期改写" in str(out[0].get("note"))
+    assert out[0]["confidence"] == "高" and out[0]["url"].startswith("http")
 
 
 def test_premise_promotion_matching_date_still_bound():
