@@ -287,6 +287,65 @@ def test_summary_scrub_keeps_quote_sourced_numbers():
     assert "5亿元" in out["executive_summary"]
 
 
+# -- 前提日期与核验信源冲突（2026-11-21 DeepSeek E2E 实测：用户输入 11-17，信源 11-12，
+#    摘要照抄前提错误日期当既成事实——"执行摘要第一句就错了"的日期半根因） ------------
+
+def _conflict_cv():
+    return {"status": "confirmed", "authoritative_sources": [
+        {"name": "中国新闻网", "url": "https://www.chinanews.com.cn/cj/2026/11-13/x.html",
+         "quote": "英伟达公司12日宣布，黄仁勋已辞去英伟达总裁、首席执行官(CEO)及董事会成员职务",
+         "page_excerpt": "中新社旧金山11月12日电 英伟达公司12日宣布……2026-11-13 04:44 来源：中国新闻网"},
+        {"name": "法治网", "url": "http://www.legaldaily.com.cn/Company/content/2026-11/13/x.html",
+         "quote": "英伟达11月12日发布声明称，黄仁勋已辞去总裁、首席执行官及董事会成员职务，即刻生效",
+         "page_excerpt": "黄仁勋辞职 英伟达承压 2026-11-13 15:44 来源：北京商报"}]}
+
+
+def test_summary_date_conflict_rewritten():
+    from report_langchain_framework import ReportFramework
+    data = {"executive_summary":
+            "英伟达CEO黄仁勋于2026年11月17日宣布辞职。已确认影响包括管理层变动。",
+            "sections": [], "claims": []}
+    premise = ["英伟达CEO黄仁勋于2026年11月17日宣布辞职"]
+    out = ReportFramework._scrub_summary_dates(data, premise, _conflict_cv())
+    assert "11月17日" not in out["executive_summary"]
+    assert "11月12日（核验信源日期）" in out["executive_summary"]
+    assert "管理层变动" in out["executive_summary"]
+
+
+def test_summary_far_deadline_date_untouched():
+    """期限/申报截止类远期日期（距信源日期数月）不是事件日期冲突，必须保留。"""
+    from report_langchain_framework import ReportFramework
+    data = {"executive_summary":
+            "事件于2026年11月12日公布，申报截止日期为2027年6月30日，企业应提前准备。",
+            "sections": [], "claims": []}
+    premise = ["某事件2026年11月12日公布，申报截止日期为2027年6月30日"]
+    out = ReportFramework._scrub_summary_dates(data, premise, _conflict_cv())
+    assert "2027年6月30日" in out["executive_summary"]
+
+
+def test_premise_promotion_date_conflict_not_bound():
+    """前提声明日期与信源冲突时不得绑定信源提级（防'高可信+链接是另一天'假溯源）。"""
+    from report_langchain_framework import ReportFramework
+    fw = ReportFramework.__new__(ReportFramework)
+    claims = [{"id": "1", "statement": "英伟达CEO黄仁勋于2026年11月17日宣布辞职",
+               "confidence": "中", "url": "", "quote": "", "source": ""}]
+    out = fw._promote_premise_claims(
+        claims, _conflict_cv(), "英伟达CEO黄仁勋于2026年11月17日宣布辞职", [])
+    assert out[0]["confidence"] == "中" and out[0]["url"] == ""
+    assert "未绑定信源" in str(out[0].get("note"))
+
+
+def test_premise_promotion_matching_date_still_bound():
+    """日期一致时照常绑定（防修过头）。"""
+    from report_langchain_framework import ReportFramework
+    fw = ReportFramework.__new__(ReportFramework)
+    claims = [{"id": "1", "statement": "英伟达CEO黄仁勋于2026年11月12日宣布辞职",
+               "confidence": "中", "url": "", "quote": "", "source": ""}]
+    out = fw._promote_premise_claims(
+        claims, _conflict_cv(), "英伟达CEO黄仁勋于2026年11月12日宣布辞职", [])
+    assert out[0]["confidence"] == "高" and out[0]["url"].startswith("http")
+
+
 # -- 模型自报 confirmed 但未达确认标准（同一实测：1 个权威媒体被当 fully confirmed） --
 
 def test_meets_confirmed_bar():

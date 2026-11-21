@@ -2092,8 +2092,9 @@ def _build_evidence_skeleton_prompt(confirmed: bool = True) -> str:
 
 【执行摘要纪律】
 1. 必须引用【事件描述】中明确给出的核心数字，不得回避；禁止新增前提以外的数字。
-1a. **时间锚点**：event.time 与摘要中的事件发生时间必须使用【事件描述】中的原始日期，
-   禁止写成其他年份（检索到往年同类新闻时尤其注意）。
+1a. **时间锚点**：event.time 与摘要中的事件发生时间以【事件描述】为基准，
+   禁止写成其他年份（检索到往年同类新闻时尤其注意）；若核验信源日期与事件描述
+   不一致（用户输入日期可能有误），必须以核验信源日期为准并注明。
 1b. **事件一句话纪律**：必须与【事件描述】的事实与日期严格一致，不得改动日期、
    不得把传闻写成既成事实；事件未经权威确认时该句也用或然语气（"据报道/传闻称"）。
 2. 商机与不确定性均为推演，必须用或然表述，禁止"最值得跟进的是…"这类绝对断言。
@@ -2134,8 +2135,9 @@ def _build_skeleton_prompt(profile: EventProfile) -> str:
 
 【摘要纪律（违反视为不合格）】
 1. **必须引用【事件描述】/【舆情信息】中明确给出的核心数字**（金额、百分比、幅度等），摘要是首屏关键信息，不得回避；
-1a. **时间锚点**：event.time 与摘要中的事件发生时间必须使用【事件描述】中的原始日期，
-   禁止写成其他年份（检索到往年同类新闻时尤其注意）；
+1a. **时间锚点**：event.time 与摘要中的事件发生时间以【事件描述】为基准，
+   禁止写成其他年份（检索到往年同类新闻时尤其注意）；若核验信源日期与事件描述
+   不一致（用户输入日期可能有误），必须以核验信源日期为准并注明；
 2. **禁止新增任何前提中没有的具体数字**——推演性判断一律用模糊表述（如"百亿级""显著提升"）；
    "已确认影响"只能来自【事件描述】/【舆情信息】，禁止引入流动性、债券到期、美联储、通胀等
    与事件无关的宏观背景作为"已确认影响"；
@@ -3083,6 +3085,106 @@ class ReportFramework:
             logger.warning("已删除执行摘要中 %d 处无前提支撑的数字句", removed)
         return data
 
+    _FULL_DATE_RE = re.compile(
+        r"(20\d{2})\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*[日号]?|(20\d{2})-(\d{1,2})-(\d{1,2})")
+
+    @classmethod
+    def _full_dates(cls, text: str) -> set:
+        out = set()
+        for m in cls._FULL_DATE_RE.finditer(text or ""):
+            try:
+                y = int(m.group(1) or m.group(4))
+                mo = int(m.group(2) or m.group(5))
+                d = int(m.group(3) or m.group(6))
+                import datetime as _dt
+                out.add(_dt.date(y, mo, d))
+            except ValueError:
+                continue
+        return out
+
+    _PARTIAL_MD_RE = re.compile(r"(?<!\d)(\d{1,2})\s*月\s*(\d{1,2})\s*[日号](?!\d)")
+
+    @classmethod
+    def _verified_date_index(cls, sources) -> tuple[set, set]:
+        """从核验信源提取日期索引：(完整日期集合, 月日部分日期集合)。
+
+        部分日期（"11月12日发布声明"）缺年份——新闻引文常态；年份从同源满月日期
+        唯一出现时推断补全。月日集合用于宽松命中（防"quote 只有月日、模型却写
+        完整日期"被误判冲突），完整集合是改写/冲突判定的基准。
+        """
+        full: set = set()
+        partial: set = set()
+        for s in sources or []:
+            for key in ("quote", "page_excerpt"):
+                t = str(s.get(key) or "")
+                full |= cls._full_dates(t)
+                for m in cls._PARTIAL_MD_RE.finditer(t):
+                    mo, d = int(m.group(1)), int(m.group(2))
+                    if 1 <= mo <= 12 and 1 <= d <= 31:
+                        partial.add((mo, d))
+        years = {v.year for v in full}
+        if len(years) == 1:
+            import datetime as _dt
+            y = years.pop()
+            for mo, d in list(partial):
+                try:
+                    full.add(_dt.date(y, mo, d))
+                except ValueError:
+                    continue
+        return full, partial
+
+    @staticmethod
+    def _scrub_summary_dates(data: dict, premise_texts: list[str],
+                             core_verification: dict | None) -> dict:
+        """摘要完整日期与核验信源冲突时按信源日期改写（防前提错误日期进入首屏）。
+
+        实测（2026-11-21 DeepSeek E2E）：用户输入"于2026年11月17日宣布辞职"（实际
+        11-12），注入信源核实后摘要仍照抄前提错误日期当既成事实。规则：摘要中前提
+        给出的完整日期若与全部核验信源日期都不同、但落在信源日期 ±10 天窗口内
+        （同一事件时间线的笔误级冲突），改写为最早信源日期并标注"核验信源日期"。
+        窗口守卫防误伤：期限/申报截止类远期日期（如 2027-06-30）距信源日期数月，
+        不属事件日期冲突，原样保留。
+        """
+        summary = data.get("executive_summary") or ""
+        if not summary:
+            return data
+        verified, partial_md = ReportFramework._verified_date_index(
+            (core_verification or {}).get("authoritative_sources"))
+        if not verified:
+            return data
+        sdates = ReportFramework._full_dates(summary)
+        sdates = {d for d in sdates
+                  if (d.month, d.day) not in partial_md}  # 月日命中即视为有信源支撑
+        if not sdates or (sdates & verified):
+            return data
+        premise_dates: set = set()
+        for t in premise_texts or []:
+            premise_dates |= ReportFramework._full_dates(str(t))
+        conflict = {d for d in sdates
+                    if d not in verified and d in premise_dates
+                    and any(abs((d - v).days) <= 10 for v in verified)}
+        if not conflict:
+            return data
+        import datetime as _dt
+        repl_v = min(verified)
+        repl = f"{repl_v.year}年{repl_v.month}月{repl_v.day}日（核验信源日期）"
+
+        def _sub(m):
+            try:
+                y = int(m.group(1) or m.group(4))
+                mo = int(m.group(2) or m.group(5))
+                d = int(m.group(3) or m.group(6))
+                cur = _dt.date(y, mo, d)
+            except ValueError:
+                return m.group(0)
+            return repl if cur in conflict else m.group(0)
+
+        new = ReportFramework._FULL_DATE_RE.sub(_sub, summary)
+        if new != summary:
+            data["executive_summary"] = new
+            logger.warning("执行摘要日期与核验信源冲突，已按信源改写：%s", repl)
+        return data
+
     @staticmethod
     def _scrub_unverified_urls(data: dict) -> dict:
         """删除正文中未被任何声明/核心信源背书的网址（模型爱在正文里写"检索自 xxx 页面"）。
@@ -3915,6 +4017,22 @@ class ReportFramework:
                 logger.info("前提声明含核验信源未覆盖的数字，不提级：%s",
                             str(c.get("statement", ""))[:40])
                 continue
+            # 日期冲突守门：声明中的完整日期与全部核验信源日期都不同、但落在
+            # ±10 天事件窗口内（前提日期笔误级冲突，如前提 11-17 vs 信源 11-12）时
+            # 不得绑定信源提级——否则"高可信 + 链接写的却是另一天"构成假溯源。
+            claim_dates = {d for d in self._full_dates(str(c.get("statement", "")))}
+            verified_dates, partial_md = self._verified_date_index(sources)
+            claim_dates = {d for d in claim_dates
+                           if (d.month, d.day) not in partial_md}  # 月日命中即视为有支撑
+            if (claim_dates and verified_dates and not (claim_dates & verified_dates)
+                    and any(d in self._full_dates(premise)
+                            and any(abs((d - v).days) <= 10 for v in verified_dates)
+                            for d in claim_dates)):
+                c["note"] = ((c.get("note") + "；") if c.get("note") else "") + \
+                    "前提日期与核验信源不一致，未绑定信源"
+                logger.info("前提声明日期与核验信源冲突，不提级：%s",
+                            str(c.get("statement", ""))[:40])
+                continue
             # 只绑定原文覆盖该声明实质数字的信源（年份/"9月6日"这类时间修饰不计，
             # 权威快讯常省略年份）；数字仅来自给定前提、无任何权威原文覆盖时
             # 不得强行绑定（会造成"高可信 + 链接不支持"的假溯源）。
@@ -4169,6 +4287,7 @@ class ReportFramework:
         for _src in (core_verification or {}).get("authoritative_sources") or []:
             premise_texts.append(str(_src.get("quote", "")))
         data = self._scrub_summary_numbers(data, premise_texts)
+        data = self._scrub_summary_dates(data, premise_texts, core_verification)
         data = self._renumber_claims(data)
         data = self._strip_unsourced_assumption_numbers(data)
         data = self._strip_unsourced_table_numbers(data)
@@ -4368,6 +4487,7 @@ class ReportFramework:
         for _src in (core_verification or {}).get("authoritative_sources") or []:
             premise_texts.append(str(_src.get("quote", "")))
         data = self._scrub_summary_numbers(data, premise_texts)
+        data = self._scrub_summary_dates(data, premise_texts, core_verification)
         data = self._renumber_claims(data)
         data = self._strip_unsourced_table_numbers(data)
         data = self._repair_table_rows(data)
@@ -4477,6 +4597,7 @@ class ReportFramework:
         for _src in (core_verification or {}).get("authoritative_sources") or []:
             premise_texts.append(str(_src.get("quote", "")))
         data = self._scrub_summary_numbers(data, premise_texts)
+        data = self._scrub_summary_dates(data, premise_texts, core_verification)
         data = self._renumber_claims(data)
         if meta:
             data["meta"] = meta
